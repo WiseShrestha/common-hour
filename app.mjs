@@ -263,7 +263,7 @@ function answer(m,best){
   if(!best)return ''
   const n=m.people.length, everyone=best.count===n
   const when=new Intl.DateTimeFormat(undefined,{timeZone:zone,weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(best.from)
-  const missing=m.people.filter(p=>!best.attendees.includes(p.id)).map(p=>p.name)
+  const missing=m.people.filter(p=>!best.attendees.includes(p.id)).map(p=>esc(p.name))
   return '<div class="answer'+(everyone?'':' partial')+'"><span class="answer-label">Best time</span><strong>'+esc(when)+'</strong><span>'+esc(friendlyZone(zone,best.from))+' · your time</span><span class="fit">'+(everyone?'Works for all '+n:'Works for '+best.count+' of '+n+' · missing '+missing.join(', '))+'</span><span class="answer-hint">Use <b>Copy for Discord</b> below to post it. Discord shows the time in each reader’s own time zone.</span></div>'
 }
 function showOptions(m){
