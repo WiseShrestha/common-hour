@@ -1,5 +1,16 @@
 export const minute = 60000
 const day = 86400000
+const zoneAliases=new Map(Object.entries({
+  'Asia/Katmandu':'Asia/Kathmandu','Asia/Calcutta':'Asia/Kolkata',
+  'Asia/Saigon':'Asia/Ho_Chi_Minh','Asia/Rangoon':'Asia/Yangon',
+  'Europe/Kiev':'Europe/Kyiv','America/Buenos_Aires':'America/Argentina/Buenos_Aires'
+}))
+export function canonicalZone(zone){return zoneAliases.get(zone)||zone}
+export function friendlyZone(zone,instant=Date.now()){
+  const id=canonicalZone(zone)
+  const offset=new Intl.DateTimeFormat('en',{timeZone:id,timeZoneName:'shortOffset'}).formatToParts(instant).find(x=>x.type==='timeZoneName').value
+  return id.split('/').at(-1).replaceAll('_',' ')+' ('+offset+')'
+}
 export function localClock(zone) {
   const fmt = new Intl.DateTimeFormat('sv-SE', {timeZone:zone, year:'numeric',month:'2-digit',day:'2-digit', hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
   return instant => fmt.format(instant).replace(' ', 'T')
@@ -84,7 +95,7 @@ export function mergeResponses(meeting,replies){
     if(matches.some(x=>(x.updatedAt||0)>(p.updatedAt||0)))continue
     const mustAttend=matches.some(x=>required.has(x.id))
     for(const x of matches){people.splice(people.indexOf(x),1);required.delete(x.id)}
-    people.push(p)
+    people.push({...p,zone:canonicalZone(p.zone)})
     if(mustAttend)required.add(p.id)
   }
   return {...meeting,people,required:[...required]}

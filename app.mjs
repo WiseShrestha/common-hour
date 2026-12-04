@@ -1,6 +1,6 @@
-import {localClock,rank,coverageMinutes,groupRanges,message,validDate,windows,entries,mergeResponses,extractReplies} from './core.mjs'
+import {canonicalZone,friendlyZone,localClock,rank,coverageMinutes,groupRanges,message,validDate,windows,entries,mergeResponses,extractReplies} from './core.mjs'
 const app=document.querySelector('#app'), status=document.querySelector('#status'), fallback=document.querySelector('#fallback')
-const zone=Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+const zone=canonicalZone(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
 const today=localClock(zone)(Date.now()).slice(0,10)
 const $=id=>document.getElementById(id)
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -45,7 +45,7 @@ function respond(m){
   const key='common-reply:'+m.id
   const prior=JSON.parse(localStorage.getItem(key)||'null')
   const organizer=meeting(m.id)
-  const zones=Array.from(new Set(['UTC',zone,prior?.zone,...(Intl.supportedValuesOf?.('timeZone')||[])].filter(Boolean))).sort()
+  const zones=Array.from(new Set(['UTC',zone,prior?.zone,...(Intl.supportedValuesOf?.('timeZone')||[])].filter(Boolean).map(canonicalZone))).sort()
   app.innerHTML=`<h1>${esc(m.title)}</h1><p>${m.duration} minutes · Share up to three times you’re free.</p>
     <section><h2>Your availability</h2><form id="form">
     <p><strong id="zone-label"></strong> · <button class="link" type="button" id="change-zone" aria-expanded="false">Change</button></p>
@@ -55,13 +55,13 @@ function respond(m){
     <button type="button" class="alt" id="add">+ Add another time</button>
     <button>${organizer?'Save my hours':'Copy response link'}</button></form>
     <p>${organizer?'Your hours will be added directly to this meeting.':'Send the response link to the organizer. Anyone with it can read your hours.'}</p></section>`
-  $('zone').value=prior?.zone||zone
+  $('zone').value=canonicalZone(prior?.zone||zone)
   $('name').value=prior?.name||''
   function updateZone(){
     const selected=$('zone').value.trim()
     try{
       if(!selected || /^[+-]/.test(selected))throw Error()
-      const formatter=new Intl.DateTimeFormat('en',{timeZone:selected,timeZoneName:'shortOffset'})
+      
       const field=$('windows').firstElementChild
       const value=k=>field.querySelector('[name='+k+']').value
       let instant
@@ -69,8 +69,7 @@ function respond(m){
         const w={date:value('date'),start:value('start'),end:value('end'),overnight:field.querySelector('[name=overnight]').checked}
         try{instant=windows({zone:selected,windows:[w]})[0]?.start}catch{/* A window can be incomplete while editing. */}
       }
-      const offset=instant===undefined?'':formatter.formatToParts(instant).find(x=>x.type==='timeZoneName').value.replace('GMT','UTC')
-      $('zone-label').textContent='Your time zone: '+selected+(offset?' ('+offset+')':'')
+      $('zone-label').textContent='Your time zone: '+friendlyZone(selected,instant)
       $('zone').setCustomValidity('')
     }catch{
       $('zone-label').textContent='Choose a valid time zone'
@@ -115,7 +114,7 @@ function respond(m){
         const read=k=>field.querySelector('[name='+k+']')
         return {date:read('date').value,start:read('start').value,end:read('end').value,overnight:read('overnight').checked}
       })
-      const p={name:$('name').value.trim(),zone:$('zone').value.trim(),windows:availability,id:prior?.id||JSON.parse(localStorage.getItem(key)||'null')?.id||crypto.randomUUID(),updatedAt:Date.now()}
+      const p={name:$('name').value.trim(),zone:canonicalZone($('zone').value.trim()),windows:availability,id:prior?.id||JSON.parse(localStorage.getItem(key)||'null')?.id||crypto.randomUUID(),updatedAt:Date.now()}
       checkReply(p);localStorage.setItem(key,JSON.stringify(p))
       const reply={kind:'reply',event:m.id,p}
       if(organizer){merge(m,[reply]);location.hash='manage='+m.id}
@@ -159,7 +158,7 @@ function demo(){
     ['Nisha','Asia/Kathmandu','17:45','20:45'],
     ['Sam','America/New_York','09:00','12:00']
   ].map(([name,zone,start,end])=>({id:name,name,zone,date:'2027-03-18',start,end}))
-  app.innerHTML='<h1>Community catch-up</h1><p>Sample meeting · Four replies · March 18, 2027 · 60 minutes</p><section><h2>Submitted hours</h2>'+people.map(p=>'<div class="saved"><strong>'+p.name+'</strong><span>'+p.start+'–'+p.end+' · '+p.zone+'</span></div>').join('')+'</section><section><h2>Meeting options</h2><div id="options"></div></section><a class="secondary" href="#">Create your own meeting →</a>'
+  app.innerHTML='<h1>Community catch-up</h1><p>Sample meeting · Four replies · March 18, 2027 · 60 minutes</p><section><h2>Submitted hours</h2>'+people.map(p=>'<div class="saved"><strong>'+p.name+'</strong><span>'+p.start+'–'+p.end+' · '+esc(friendlyZone(p.zone,Date.parse(p.date)))+'</span></div>').join('')+'</section><section><h2>Meeting options</h2><div id="options"></div></section><a class="secondary" href="#">Create your own meeting →</a>'
   showOptions({title:'Community catch-up',people,duration:60})
 }
 function timeline(people,availability,best,duration){
@@ -180,7 +179,7 @@ function timeline(people,availability,best,duration){
   }).join('')
   const mid=start+Math.round((end-start)/hour/2)*hour
   const ticks=[...new Set([start,mid,end])].map(t=>'<span style="left:'+position(t)+'%">'+esc(tick.format(t))+'</span>').join('')
-  return '<figure><figcaption>Availability · '+esc(zone)+'</figcaption><div class="time-row"><span></span><div class="axis">'+ticks+'</div></div>'+rows+(best?'<small>Amber marks the earliest start through the latest finish of the best range.</small>':'')+'</figure>'
+  return '<figure><figcaption>Availability · '+esc(friendlyZone(zone,start))+'</figcaption><div class="time-row"><span></span><div class="axis">'+ticks+'</div></div>'+rows+(best?'<small>Amber marks the earliest start through the latest finish of the best range.</small>':'')+'</figure>'
 }
 function showOptions(m){
   const panel=$('options'), availability=new Map(m.people.map(p=>[p.id,windows(p)]))
@@ -199,7 +198,7 @@ function showOptions(m){
   const full=slots.filter(s=>s.count===m.people.length)
   const bestPartial=slots.find(s=>s.count<m.people.length)?.count
   const partial=slots.filter(s=>s.count===bestPartial)
-  panel.insertAdjacentHTML('beforeend','<p class="meta">Start times in '+esc(zone)+'. Local times and Discord invites use the earliest start. Each option covers the full '+m.duration+' minutes.</p>')
+  panel.insertAdjacentHTML('beforeend','<p class="meta">Start times in '+esc(friendlyZone(zone,slots[0].from))+'. Local times and Discord invites use the earliest start. Each option covers the full '+m.duration+' minutes.</p>')
   for(const [label,rows] of [['Works for everyone',full],['Best partial matches',partial]]){
     if(!rows.length)continue
     const group=document.createElement('div')

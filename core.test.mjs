@@ -74,3 +74,10 @@ test('Near misses count only available minutes inside the chosen call',()=>{
 test('Explicit midnight closes at the next local day',()=>{
   assert.deepEqual(bounds('Asia/Seoul',availability('2027-03-18','23:00','00:00',true)),[['2027-03-18T14:00','2027-03-18T15:00']])
 })
+import {canonicalZone,friendlyZone} from './core.mjs'
+test('Legacy IANA spellings normalize on import and in timezone labels',()=>{
+  assert.equal(canonicalZone('Europe/Kiev'),'Europe/Kyiv')
+  assert.equal(friendlyZone('Asia/Katmandu',0).split(' (')[0],'Kathmandu')
+  assert.equal(friendlyZone('Asia/Katmandu',Date.UTC(2027,2,18)),'Kathmandu (GMT+5:45)')
+  assert.equal(mergeResponses({people:[]},[{p:{...london,zone:'Asia/Calcutta'}}]).people[0].zone,'Asia/Kolkata')
+})
