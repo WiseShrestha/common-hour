@@ -1,0 +1,233 @@
+import {localClock,rank,message,validDate,windows,entries,mergeResponses,extractReplies} from './core.mjs'
+const app=document.querySelector('#app'), status=document.querySelector('#status'), fallback=document.querySelector('#fallback')
+const zone=Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+const today=localClock(zone)(Date.now()).slice(0,10)
+const $=id=>document.getElementById(id)
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const pack=obj=>location.href.split('#')[0]+'#'+encodeURIComponent(JSON.stringify(obj))
+const unpack=url=>JSON.parse(decodeURIComponent(new URL(url).hash.slice(1)))
+const save=m=>localStorage.setItem('common-hour:'+m.id,JSON.stringify(m))
+const meeting=id=>JSON.parse(localStorage.getItem('common-hour:'+id)||'null')
+const invite=m=>({kind:'invite',id:m.id,title:m.title,date:m.date,duration:m.duration})
+const uuid=s=>typeof s==='string' && /^[0-9a-f-]{36}$/i.test(s)
+function checkEvent(m){
+  if(!uuid(m.id)||typeof m.title!=='string'||!m.title.trim()||m.title.length>80||!validDate(m.date)||![15,30,45,60,90,120].includes(m.duration)) throw Error('Invalid meeting link.')
+}
+function checkReply(p){
+  if(!p || !uuid(p.id)||typeof p.name!=='string'||!p.name.trim()||p.name.length>60||typeof p.zone!=='string') throw Error('Invalid response.')
+  if(p.updatedAt!==undefined && (!Number.isSafeInteger(p.updatedAt)||p.updatedAt<0)) throw Error('Invalid response timestamp.')
+  windows(p)
+}
+async function copy(text,feedback){
+  fallback.hidden=true
+  try{await navigator.clipboard.writeText(text);status.textContent=feedback}
+  catch{fallback.hidden=false;fallback.value=text;fallback.select();status.textContent='Select and copy the text below.'}
+}
+function lengthOptions(current=60){
+  const lengths=new Map([[30,'30 min'],[60,'1 h'],[90,'1.5 h'],[120,'2 h']])
+  if(!lengths.has(current))lengths.set(current,current+' min')
+  return [...lengths].map(([n,label])=>'<option value="'+n+'" '+(current===n?'selected':'')+'>'+label+'</option>').join('')
+}
+function launch(){
+  app.innerHTML='<h1>Find a common hour.</h1><p>Share one link, compare everyone’s hours, and take the invite back to Discord.</p><section><h2>Create a meeting</h2><form id="new"><label>Meeting name<input id="title" required maxlength="80" placeholder="Community catch-up"></label><div class="row"><label>Suggested local date<input id="date" type="date" required></label><label>Meeting length<select id="duration">'+lengthOptions()+'</select></label></div><button>Create meeting</button></form></section>'
+  $('new').insertAdjacentHTML('beforeend','<a class="secondary" href="#demo">Explore a sample meeting →</a>')
+  const saved=Object.keys(localStorage).filter(key=>key.startsWith('common-hour:')).flatMap(key=>{
+    try {const m=JSON.parse(localStorage.getItem(key));checkEvent(m);return [m]} catch {return []}
+  })
+  if(saved.length){
+    saved.sort((a,b)=>b.date.localeCompare(a.date))
+    app.insertAdjacentHTML('beforeend','<section><h2>Your meetings</h2>'+saved.map(m=>'<a class="saved" href="#manage='+m.id+'"><strong>'+esc(m.title)+'</strong><span>'+esc(m.date)+' · '+m.people.length+' responses →</span></a>').join('')+'</section>')
+  }
+  $('date').value=today
+  $('new').onsubmit=e=>{e.preventDefault();const m={id:crypto.randomUUID(),title:$('title').value.trim(),date:$('date').value,duration:Number($('duration').value),people:[]};try{checkEvent(m);save(m);location.hash='manage='+m.id}catch(err){status.textContent=err.message}}
+}
+function respond(m){
+  const key='common-reply:'+m.id
+  const prior=JSON.parse(localStorage.getItem(key)||'null')
+  const organizer=meeting(m.id)
+  const zones=Array.from(new Set(['UTC',zone,prior?.zone,...(Intl.supportedValuesOf?.('timeZone')||[])].filter(Boolean))).sort()
+  app.innerHTML=`<h1>${esc(m.title)}</h1><p>${m.duration} minutes · Share up to three times you’re free.</p>
+    <section><h2>Your availability</h2><form id="form">
+    <p><strong id="zone-label"></strong> · <button class="link" type="button" id="change-zone" aria-expanded="false">Change</button></p>
+    <label id="zone-editor" hidden>Search IANA time zones<input id="zone" list="zones" autocomplete="off"></label>
+    <datalist id="zones">${zones.map(z=>'<option value="'+esc(z)+'"></option>').join('')}</datalist>
+    <label>Display name<input id="name" maxlength="60" required></label><div id="windows"></div>
+    <button type="button" class="alt" id="add">+ Add another time</button>
+    <button>${organizer?'Save my hours':'Copy response link'}</button></form>
+    <p>${organizer?'Your hours will be added directly to this meeting.':'Send the response link to the organizer. Anyone with it can read your hours.'}</p></section>`
+  $('zone').value=prior?.zone||zone
+  $('name').value=prior?.name||''
+  function updateZone(){
+    const selected=$('zone').value.trim()
+    try{
+      if(!selected || /^[+-]/.test(selected))throw Error()
+      const formatter=new Intl.DateTimeFormat('en',{timeZone:selected,timeZoneName:'shortOffset'})
+      const field=$('windows').firstElementChild
+      const value=k=>field.querySelector('[name='+k+']').value
+      let instant
+      if(field){
+        const w={date:value('date'),start:value('start'),end:value('end'),overnight:field.querySelector('[name=overnight]').checked}
+        try{instant=windows({zone:selected,windows:[w]})[0]?.start}catch{/* A window can be incomplete while editing. */}
+      }
+      const offset=instant===undefined?'':formatter.formatToParts(instant).find(x=>x.type==='timeZoneName').value.replace('GMT','UTC')
+      $('zone-label').textContent='Your time zone: '+selected+(offset?' ('+offset+')':'')
+      $('zone').setCustomValidity('')
+    }catch{
+      $('zone-label').textContent='Choose a valid time zone'
+      $('zone').setCustomValidity('Choose a valid IANA time zone.')
+    }
+  }
+  $('change-zone').onclick=()=>{
+    const editor=$('zone-editor')
+    if(!editor.hidden && !$('zone').reportValidity())return
+    editor.hidden=!editor.hidden
+    $('change-zone').setAttribute('aria-expanded',String(!editor.hidden))
+    if(!editor.hidden){$('zone').focus();$('zone').select()}
+  }
+  $('zone').oninput=updateZone
+  const list=$('windows')
+  function updateFields(){
+    const fields=[...list.children]
+    fields.forEach((el,i)=>{
+      el.querySelector('legend').textContent='Availability '+(i+1)
+      el.querySelector('button').hidden=fields.length===1
+    })
+    $('add').disabled=fields.length>=3
+    updateZone()
+  }
+  function add(w){
+    const field=document.createElement('fieldset')
+    field.innerHTML='<legend></legend><div class="row"><label>Local start date<input type="date" name="date" required></label><label>From<input type="time" name="start" required></label><label>Until<input type="time" name="end" required></label></div><label class="check"><input type="checkbox" name="overnight"> Ends the next day</label><button type="button" class="link">Remove window</button>'
+    for(const k of ['date','start','end'])field.querySelector('[name='+k+']').value=w[k]
+    field.querySelector('[name=overnight]').checked=!!w.overnight
+    field.querySelector('button').onclick=()=>{field.remove();updateFields()}
+    list.append(field);updateFields()
+    return field
+  }
+  const blank=()=>({date:m.date,start:'09:00',end:'17:00'})
+  for(const w of prior?entries(prior):[blank()])add(w)
+  list.onchange=updateZone
+  $('add').onclick=()=>add(blank()).querySelector('input').focus()
+  $('form').onsubmit=e=>{
+    e.preventDefault()
+    try{
+      const availability=[...list.children].map(field=>{
+        const read=k=>field.querySelector('[name='+k+']')
+        return {date:read('date').value,start:read('start').value,end:read('end').value,overnight:read('overnight').checked}
+      })
+      const p={name:$('name').value.trim(),zone:$('zone').value.trim(),windows:availability,id:prior?.id||JSON.parse(localStorage.getItem(key)||'null')?.id||crypto.randomUUID(),updatedAt:Date.now()}
+      checkReply(p);localStorage.setItem(key,JSON.stringify(p))
+      const reply={kind:'reply',event:m.id,p}
+      if(organizer){merge(m,[reply]);location.hash='manage='+m.id}
+      else copy(pack(reply),'Response link copied. Send it to the organizer.')
+    }catch(err){status.textContent=err.message}
+  }
+}
+function merge(m,replies){
+  const updated=mergeResponses(meeting(m.id)||m,replies)
+  save(updated)
+  return updated
+}
+function manage(m){
+  app.innerHTML=`<h1>${esc(m.title)}</h1><p>Suggested local date ${esc(m.date)}</p>
+    <section><h2>Collect hours</h2><button id="share">Copy invite link</button>
+    <a href="${esc(pack(invite(m)))}">Enter my hours</a>
+    <label>Paste replies from Discord<textarea id="links" rows="3" placeholder="Paste a conversation or response links"></textarea></label>
+    <button class="alt" id="merge">Import responses</button>
+    <h3>Who has responded (${m.people.length})</h3><div id="roster"></div></section>
+    <section><h2>Meeting options</h2><label>Meeting length<select id="length">${lengthOptions(m.duration)}</select></label><div id="options"></div></section>`
+  $('share').onclick=()=>copy(pack(invite(m)),'Invite link copied.')
+  $('merge').onclick=()=>{
+    const replies=extractReplies($('links').value,m.id,checkReply)
+    if(!replies.length){status.textContent='No response links for this meeting were found.';return}
+    manage(merge(m,replies));status.textContent='Responses imported.'
+  }
+  function change(settings){
+    const draft=$('links').value
+    const next={...meeting(m.id),...settings}
+    save(next);manage(next);$('links').value=draft
+  }
+  $('length').onchange=()=>change({duration:Number($('length').value)})
+  $('roster').innerHTML=m.people.length?m.people.map(p=>`<div class="saved"><strong>${esc(p.name)}</strong><label class="check"><input type="checkbox" value="${esc(p.id)}" aria-label="${esc(p.name)} required" ${m.required?.includes(p.id)?'checked':''}> Required</label></div>`).join(''):'Waiting for the first response.'
+  $('roster').onchange=()=>change({required:[...$('roster').querySelectorAll(':checked')].map(el=>el.value)})
+  showOptions(m)
+}
+function demo(){
+  const people=[
+    ['Alex','Europe/London','09:00','12:00'],
+    ['Min','Asia/Seoul','18:00','21:00'],
+    ['Nisha','Asia/Kathmandu','14:45','17:45'],
+    ['Sam','America/New_York','10:00','12:00']
+  ].map(([name,zone,start,end])=>({id:name,name,zone,date:'2027-03-18',start,end}))
+  app.innerHTML='<h1>Community catch-up</h1><p>Sample meeting · Four replies · March 18, 2027 · 60 minutes</p><section><h2>Submitted hours</h2>'+people.map(p=>'<div class="saved"><strong>'+p.name+'</strong><span>'+p.start+'–'+p.end+' · '+p.zone+'</span></div>').join('')+'</section><section><h2>Meeting options</h2><div id="options"></div></section><a class="secondary" href="#">Create your own meeting →</a>'
+  showOptions({title:'Community catch-up',people,duration:60})
+}
+function showOptions(m){
+  const panel=$('options'),slots=rank(m.people,m.duration,m.required)
+  if(!slots.length){
+    panel.textContent=m.required?.length?'No full-length option includes every required participant. Adjust the length or required people.':m.people.length?'No response covers the whole call. Ask someone to extend their window.':'Options appear after the first response.'
+    return
+  }
+  const formats=new Map()
+  function format(t,z){
+    if(!formats.has(z)) formats.set(z,new Intl.DateTimeFormat(undefined,{timeZone:z,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'shortOffset'}))
+    return formats.get(z).format(t)
+  }
+  const full=slots.filter(s=>s.count===m.people.length)
+  const bestPartial=slots.find(s=>s.count<m.people.length)?.count
+  const partial=slots.filter(s=>s.count===bestPartial)
+  panel.insertAdjacentHTML('beforeend','<p class="meta">Start times in '+esc(zone)+'. Each option covers the full '+m.duration+' minutes.</p>')
+  for(const [label,rows] of [['Everyone can attend',full],['Best partial matches',partial]]){
+    if(!rows.length)continue
+    const group=document.createElement('div')
+    group.innerHTML='<h3>'+label+' <small>('+rows.length+')</small></h3>'
+    panel.append(group)
+    let shown=0
+    const more=document.createElement('button')
+    more.className='alt'
+    function appendPage(){
+      more.remove()
+      for(const s of rows.slice(shown,shown+5)){
+        const card=document.createElement('article')
+        card.className='slot'
+        card.innerHTML='<div class="slot-head"><strong>'+esc(format(s.t,zone))+'</strong><span class="fit">Fits '+s.count+' of '+m.people.length+'</span></div>'+
+          (s.missing.length?'<p>Missing: '+s.missing.map(esc).join(', ')+'</p>':'')+
+          '<p class="locals">'+m.people.map(p=>'<span><b>'+esc(p.name)+'</b> '+esc(format(s.t,p.zone))+'</span>').join(' · ')+'</p>'
+        const btn=document.createElement('button')
+        btn.className='alt';btn.textContent='Copy for Discord'
+        btn.onclick=()=>copy(message(m.title,s.t,m.duration),'Discord message copied.')
+        const preview=document.createElement('p')
+        preview.className='preview';preview.dataset.instant=s.t
+        const stamp=new Intl.DateTimeFormat(undefined,{dateStyle:'full',timeStyle:'short',timeZone:zone}).format(s.t)
+        preview.append('Discord preview · '+m.title+' · '+stamp+' (',document.createElement('time'),') · '+m.duration+' min')
+        refreshPreview(preview)
+        card.append(btn,preview);group.append(card)
+      }
+      shown=Math.min(rows.length,shown+5)
+      if(shown<rows.length){more.textContent='Show '+Math.min(5,rows.length-shown)+' more ('+(rows.length-shown)+' remaining)';group.append(more)}
+    }
+    more.onclick=appendPage
+    appendPage()
+  }
+}
+const relative=new Intl.RelativeTimeFormat(undefined,{numeric:'always'})
+function refreshPreview(el){
+  const seconds=(Number(el.dataset.instant)-Date.now())/1000
+  const [unit,scale]=[['day',86400],['hour',3600],['minute',60],['second',1]].find(([,size])=>Math.abs(seconds)>=size)||['second',1]
+  el.querySelector('time').textContent=relative.format(Math.round(seconds/scale),unit)
+}
+setInterval(()=>document.querySelectorAll('.preview').forEach(refreshPreview),1000)
+function route(){
+  status.textContent='';fallback.hidden=true
+  try{const hash=location.hash.slice(1);if(!hash)return launch()
+    if(hash==='demo')return demo()
+    if(hash.startsWith('manage=')){const m=JSON.parse(localStorage.getItem('common-hour:'+hash.slice(7)));if(!m)throw Error('Open the organizer link in the browser where you created this meeting.');return manage(m)}
+    const r=unpack(location.href)
+    if(r.kind==='invite'){checkEvent(r);return respond(r)}
+    if(r.kind==='reply'){const m=JSON.parse(localStorage.getItem('common-hour:'+r.event));if(!m)throw Error('Send this response link to the meeting organizer.');checkReply(r.p);merge(m,[r]);location.replace('#manage='+m.id);return}
+    throw Error('Unrecognized link.')
+  }catch(err){app.innerHTML='<h1>Meeting link</h1><a href="#">Create a meeting</a>';status.textContent=err.message}
+}
+window.addEventListener('hashchange',route);route()
+
+window.addEventListener('storage',e=>{if(location.hash.startsWith('#manage=') && e.key==='common-hour:'+location.hash.slice(8)){const draft=$('links')?.value;route();if(draft && $('links'))$('links').value=draft}})

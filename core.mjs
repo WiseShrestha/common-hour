@@ -1,0 +1,86 @@
+export const minute = 60000
+const day = 86400000
+export function localClock(zone) {
+  const fmt = new Intl.DateTimeFormat('sv-SE', {timeZone:zone, year:'numeric',month:'2-digit',day:'2-digit', hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+  return instant => fmt.format(instant).replace(' ', 'T')
+}
+export function validDate(s) {
+  return /^20\d\d-\d\d-\d\d$/.test(s) && !isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s
+}
+export function entries(p) {
+  // Earlier response links encoded a single window with implicit overnight hours.
+  return p.windows === undefined
+    ? [{date:p.date,start:p.start,end:p.end,overnight:p.overnight??(p.end<p.start)}]
+    : p.windows
+}
+function convertWindow(p,clock) {
+  if (!validDate(p.date) || ![p.start,p.end].every(x=>/^([01]\d|2[0-3]):[0-5]\d$/.test(x)) || p.start===p.end) throw Error('Enter a date and two different times.')
+  const overnight=p.end<p.start
+  if(overnight !== (p.overnight===true)) throw Error('For an end before the start, select “Ends the next day”.')
+  const midnight=Date.parse(p.date)
+  const endDate=new Date(midnight+(overnight?day:0)).toISOString().slice(0,10)
+  const start=p.date+'T'+p.start, end=endDate+'T'+p.end
+  const spans=[]
+  // Scan instants so skipped and repeated wall-clock minutes follow the IANA rules.
+  for(let t=midnight-day;t<midnight+3*day;t+=minute){
+    const local=clock(t)
+    if(local<start || local>=end) continue
+    if(spans.at(-1)?.end===t) spans.at(-1).end+=minute
+    else spans.push({start:t,end:t+minute})
+  }
+  return spans
+}
+export function windows(person) {
+  const input=entries(person)
+  if(!Array.isArray(input) || input.length<1 || input.length>3) throw Error('Enter one to three availability windows.')
+  const clock=localClock(person.zone)
+  const sorted=input.flatMap(w=>convertWindow(w,clock)).sort((a,b)=>a.start-b.start)
+  const merged=[]
+  for(const span of sorted){
+    const last=merged.at(-1)
+    if(last && last.end>=span.start) last.end=Math.max(last.end,span.end)
+    else merged.push(span)
+  }
+  return merged
+}
+export function rank(people,duration,required=[]) {
+  const scores=new Map()
+  for(const p of people) for(const span of windows(p)) {
+    for(let t=Math.ceil(span.start/(15*minute))*15*minute;t+duration*minute<=span.end;t+=15*minute){
+      if(!scores.has(t)) scores.set(t,new Set())
+      scores.get(t).add(p.id)
+    }
+  }
+  return Array.from(scores).filter(([,ids])=>required.every(id=>ids.has(id))).map(([t,ids])=>({t,count:ids.size,missing:people.filter(p=>!ids.has(p.id)).map(p=>p.name)})).sort((a,b)=>b.count-a.count || a.t-b.t)
+}
+export function message(title,t,duration){
+  const unix=Math.floor(t/1000)
+  return title+' · <t:'+unix+':F> (<t:'+unix+':R>) · '+duration+' min'
+}
+
+function nameKey(name){return name.trim().normalize('NFKC').toLowerCase()}
+export function mergeResponses(meeting,replies){
+  const people=[...meeting.people], required=new Set(meeting.required||[])
+  for(const {p} of replies){
+    const matches=people.filter(x=>x.id===p.id || nameKey(x.name)===nameKey(p.name))
+    // Old links have no submission timestamp. Ties follow thread order.
+    if(matches.some(x=>(x.updatedAt||0)>(p.updatedAt||0)))continue
+    const mustAttend=matches.some(x=>required.has(x.id))
+    for(const x of matches){people.splice(people.indexOf(x),1);required.delete(x.id)}
+    people.push(p)
+    if(mustAttend)required.add(p.id)
+  }
+  return {...meeting,people,required:[...required]}
+}
+export function extractReplies(text,eventId,validate){
+  const replies=[]
+  for(const match of text.matchAll(/https?:\/\/[^\s<>#]+#(%7B[^\s<>]*%7D)(?=[\s<>.,;:!?)\]}`"']|$)/gi)){
+    try{
+      const r=JSON.parse(decodeURIComponent(match[1]))
+      if(r.kind!=='reply'||r.event!==eventId)continue
+      validate(r.p)
+      replies.push(r)
+    }catch{continue}
+  }
+  return replies
+}

@@ -1,0 +1,58 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {rank,message} from './core.mjs'
+const person=(name,zone,start,end,date='2026-12-10')=>({id:name,name,zone,date,start,end})
+const london=person('Alex','Europe/London','09:00','11:00')
+const seoul=person('Min','Asia/Seoul','18:00','20:00')
+const full=(people,duration=60)=>rank(people,duration).filter(s=>s.count===people.length).map(s=>new Date(s.t).toISOString().slice(0,16))
+test('London and Seoul share five full-hour starts',()=>assert.deepEqual(full([london,seoul]),['09:00','09:15','09:30','09:45','10:00'].map(t=>'2026-12-10T'+t)))
+test('Touching windows return named partial matches',()=>{const people=[london,{...seoul,start:'20:00',end:'21:00'}];assert.deepEqual(full(people),[]);assert.deepEqual(rank(people,60)[0].missing,['Min'])})
+test('Four of five and the missing name',()=>{const people=['A','B','C','D'].map(name=>({...london,name,id:name}));people.push({...london,id:'Alex',start:'15:00',end:'16:00'});assert.deepEqual(rank(people,60)[0].missing,['Alex']);assert.equal(rank(people,60)[0].count,4)})
+test('Seoul overnight overlaps late London on December 10',()=>assert.deepEqual(full([person('Min','Asia/Seoul','22:00','02:00'),{...london,start:'16:00',end:'17:00'}]),['2026-12-10T16:00']))
+test('Independent local dates describe the same instant',()=>assert.deepEqual(full([{...london,start:'23:00',end:'00:00'},person('Min','Asia/Seoul','08:00','09:00','2026-12-11')]),['2026-12-10T23:00']))
+test('US–UK mismatch and return to five hours',()=>{for(const [date,start,end] of [['2027-03-18','13:00','14:00'],['2027-04-01','14:00','15:00']])assert.equal(full([person('NY','America/New_York','09:00','10:00',date),person('UK','Europe/London',start,end,date)]).length,1)})
+test('India and Nepal align on the UTC grid',()=>assert.deepEqual(full([person('IN','Asia/Kolkata','09:00','10:00'),person('NP','Asia/Kathmandu','09:15','10:15')]),['2026-12-10T03:30']))
+test('DST skips and repeats real instants',()=>{assert.deepEqual(full([person('NY','America/New_York','02:00','03:00','2027-03-14')]),[]);assert.deepEqual(full([person('NY','America/New_York','01:00','02:00','2027-11-07')]),['2027-11-07T05:00','2027-11-07T05:15','2027-11-07T05:30','2027-11-07T05:45','2027-11-07T06:00'])})
+test('Both Discord styles use identical Unix seconds',()=>assert.equal(message('Catch-up',1800000000000,60),'Catch-up · <t:1800000000:F> (<t:1800000000:R>) · 60 min'))
+
+import {windows,extractReplies,mergeResponses} from './core.mjs'
+const availability=(date,start,end,overnight=false)=>({date,start,end,overnight})
+const bounds=(zone,...ranges)=>windows({zone,windows:ranges}).map(s=>[s.start,s.end].map(t=>new Date(t).toISOString().slice(0,16)))
+test('Explicit Seoul overnight produces one continuous four-hour span',()=>{
+  assert.deepEqual(bounds('Asia/Seoul',availability('2027-03-13','22:00','02:00',true)),[['2027-03-13T13:00','2027-03-13T17:00']])
+  assert.throws(()=>bounds('Asia/Seoul',availability('2027-03-13','22:00','02:00')),/next day/)
+})
+test('New York spring transition uses March 14 offsets on both sides',()=>{
+  assert.deepEqual(bounds('America/New_York',availability('2027-03-14','01:30','03:30')),[['2027-03-14T06:30','2027-03-14T07:30']])
+})
+test('London spring transition uses March 28 offsets on both sides',()=>{
+  assert.deepEqual(bounds('Europe/London',availability('2027-03-28','00:30','02:30')),[['2027-03-28T00:30','2027-03-28T01:30']])
+})
+test('Seoul and Los Angeles each select their own local Saturday',()=>{
+  const saturday=availability('2027-01-09','00:00','01:00')
+  assert.deepEqual(bounds('Asia/Seoul',saturday),[['2027-01-08T15:00','2027-01-08T16:00']])
+  assert.deepEqual(bounds('America/Los_Angeles',saturday),[['2027-01-09T08:00','2027-01-09T09:00']])
+})
+test('Adjacent windows combine, duplicates count once, gaps stay unavailable',()=>{
+  const w=(start,end)=>availability(london.date,start,end)
+  const p={...london,windows:[w('10:00','10:30'),w('09:30','10:00'),w('11:00','11:30')]}
+  assert.deepEqual(full([p]),['2026-12-10T09:30'])
+  assert.equal(rank([p],90).length,0)
+  assert.equal(rank([{...p,windows:[p.windows[0],p.windows[0]]}],30)[0].count,1)
+  assert.throws(()=>windows({...p,windows:[...p.windows,p.windows[0]]}),/three/)
+})
+test('Required participants filter before ranking',()=>{
+  const later={...london,id:'Sam',name:'Sam',start:'13:00',end:'14:00'}
+  assert.deepEqual(rank([london,seoul,later],60,['Sam']).map(s=>s.count),[1])
+  assert.deepEqual(rank([london,later],60,['Sam',london.id]),[])
+})
+test('Discord paste accepts mixed links and newest named reply in any order',()=>{
+  const r=(event,id,name,updatedAt)=>({kind:'reply',event,p:{...london,id,name,updatedAt}})
+  const link=r=>'https://example.org/#'+encodeURIComponent(JSON.stringify(r))
+  const old=r('poll','1','Alex',20),next=r('poll','2',' alex ',30)
+  const text='Hi <'+link(next)+'>, '+link(r('other','3','Sam',40))+'\n'+link(old)+'. https://example.org/blog'
+  const replies=extractReplies(text,'poll',()=>{})
+  assert.equal(replies.length,2)
+  const m=mergeResponses({people:[old.p],required:['1']},replies)
+  assert.deepEqual(m.people,[next.p]);assert.deepEqual(m.required,['2'])
+})
