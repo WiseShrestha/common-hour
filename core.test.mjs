@@ -82,3 +82,23 @@ test('Legacy IANA spellings normalize on import and in timezone labels',()=>{
   assert.equal(friendlyZone('Asia/Katmandu',Date.UTC(2027,2,18)),'Kathmandu (GMT+5:45)')
   assert.equal(mergeResponses({people:[]},[{p:{...london,zone:'Asia/Calcutta'}}]).meeting.people[0].zone,'Asia/Kolkata')
 })
+import {encodeLink,decodeLink} from './core.mjs'
+const event='28718188-539b-46ca-97c6-debe0f1223be'
+const personId='88640827-9549-46dd-aa0e-29042d03a754'
+test('Compact invite and reply round-trip Unicode and overnight windows',()=>{
+  const invite={kind:'invite',id:event,title:'한밤 · Café',date:'2027-03-18',duration:60}
+  const reply={kind:'reply',event,p:{id:personId,name:'민',zone:'Asia/Seoul',updatedAt:123,windows:[availability(invite.date,'22:00','02:00',true)]}}
+  for(const r of [invite,reply]){
+    assert.deepEqual(decodeLink(encodeLink(r)),r)
+    assert.ok(encodeLink(r).length<encodeURIComponent(JSON.stringify(r)).length*.65)
+  }
+  assert.deepEqual(extractReplies('Sam: <https://example.org/#'+encodeLink(reply)+'>.',event,()=>{}).replies,[reply])
+})
+test('Old percent-encoded invites and single-window replies still open and import',()=>{
+  const old={kind:'reply',event,p:{...london,id:personId}}
+  const fragment=encodeURIComponent(JSON.stringify(old))
+  assert.deepEqual(decodeLink(fragment),old)
+  assert.deepEqual(extractReplies('https://example.org/#'+fragment,event,()=>{}).replies,[old])
+  const invite={kind:'invite',id:event,title:'Call',date:london.date,duration:60}
+  assert.deepEqual(decodeLink(encodeURIComponent(JSON.stringify(invite))),invite)
+})

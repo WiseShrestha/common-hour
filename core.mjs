@@ -102,12 +102,46 @@ export function mergeResponses(meeting,replies){
   }
   return {meeting:{...meeting,people,required:[...required]},report}
 }
+function base64url(bytes){
+  return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+}
+function bytesFrom64(text){
+  return Uint8Array.from(atob(text.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
+}
+function shortId(uuid){
+  const hex=uuid.replaceAll('-','')
+  return base64url(Uint8Array.from(hex.match(/../g),pair=>parseInt(pair,16)))
+}
+function longId(text){
+  const bytes=bytesFrom64(text)
+  if(bytes.length!==16)throw Error('Invalid link identifier.')
+  const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
+  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-')
+}
+export function encodeLink(r){
+  if(r.kind==='backup')return encodeURIComponent(JSON.stringify(r))
+  const invite=r.kind==='invite',p=r.p
+  const data=invite?[shortId(r.id),r.title,r.date,r.duration]:
+    [shortId(r.event),shortId(p.id),p.name,p.zone,p.updatedAt,entries(p).map(w=>[w.date,w.start,w.end,...(w.overnight?[1]:[])])]
+  return (invite?'i2.':'r2.')+base64url(new TextEncoder().encode(JSON.stringify(data)))
+}
+export function decodeLink(hash){
+  if(!/^[ir]2\./.test(hash))return JSON.parse(decodeURIComponent(hash))
+  const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytesFrom64(hash.slice(3))))
+  if(hash.startsWith('i2.')){
+    const [id,title,date,duration]=data
+    return {kind:'invite',id:longId(id),title,date,duration}
+  }
+  const [event,id,name,zone,updatedAt,rows]=data
+  const windows=rows.map(([date,start,end,overnight])=>({date,start,end,overnight:overnight===1}))
+  return {kind:'reply',event:longId(event),p:{id:longId(id),name,zone,windows,...(updatedAt==null?{}:{updatedAt})}}
+}
 export function extractReplies(text,eventId,validate){
   const replies=[]
   let foreign=0
-  for(const match of text.matchAll(/https?:\/\/[^\s<>#]+#(%7B[^\s<>]*%7D)(?=[\s<>.,;:!?)\]}`"']|$)/gi)){
+  for(const match of text.matchAll(/https?:\/\/[^\s<>#]+#(r2\.[a-z0-9_-]+|%7B[^\s<>]*%7D)(?=[\s<>.,;:!?)\]}`"']|$)/gi)){
     try{
-      const r=JSON.parse(decodeURIComponent(match[1]))
+      const r=decodeLink(match[1])
       if(r.kind!=='reply')continue
       if(r.event!==eventId){foreign++;continue}
       validate(r.p)

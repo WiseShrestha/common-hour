@@ -1,11 +1,11 @@
-import {canonicalZone,friendlyZone,localClock,rank,coverageMinutes,groupRanges,message,validDate,windows,entries,mergeResponses,extractReplies} from './core.mjs'
+import {encodeLink,decodeLink,canonicalZone,friendlyZone,localClock,rank,coverageMinutes,groupRanges,message,validDate,windows,entries,mergeResponses,extractReplies} from './core.mjs'
 const app=document.querySelector('#app'), status=document.querySelector('#status'), fallback=document.querySelector('#fallback')
 const zone=canonicalZone(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
 const today=localClock(zone)(Date.now()).slice(0,10)
 const $=id=>document.getElementById(id)
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
-const pack=obj=>location.href.split('#')[0]+'#'+encodeURIComponent(JSON.stringify(obj))
-const unpack=url=>JSON.parse(decodeURIComponent(new URL(url).hash.slice(1)))
+const pack=obj=>location.href.split('#')[0]+'#'+encodeLink(obj)
+const unpack=url=>decodeLink(new URL(url).hash.slice(1))
 const save=m=>localStorage.setItem('common-hour:'+m.id,JSON.stringify(m))
 const meeting=id=>JSON.parse(localStorage.getItem('common-hour:'+id)||'null')
 const invite=m=>({kind:'invite',id:m.id,title:m.title,date:m.date,duration:m.duration})
