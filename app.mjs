@@ -1,4 +1,4 @@
-import {encodeLink,decodeLink,canonicalZone,friendlyZone,localClock,rank,coverageMinutes,groupRanges,message,validDate,windows,entries,mergeResponses,extractReplies} from './core.mjs'
+import {calendarEvent,encodeLink,decodeLink,canonicalZone,friendlyZone,localClock,rank,coverageMinutes,groupRanges,message,validDate,windows,entries,mergeResponses,extractReplies} from './core.mjs'
 const app=document.querySelector('#app'), status=document.querySelector('#status'), fallback=document.querySelector('#fallback')
 const zone=canonicalZone(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
 const today=localClock(zone)(Date.now()).slice(0,10)
@@ -37,8 +37,7 @@ function deleteMeeting(id){
   else launch()
 }
 function launch(){
-  app.innerHTML='<h1>Find a common hour.</h1><p>Share one link, compare everyone’s hours, and take the invite back to Discord.</p><section><h2>Create a meeting</h2><form id="new"><label>Meeting name<input id="title" required maxlength="80" placeholder="Community catch-up"></label><div class="row"><label>Suggested local date<input id="date" type="date" required></label><label>Meeting length<select id="duration">'+lengthOptions()+'</select></label></div><button>Create meeting</button></form></section>'
-  $('new').insertAdjacentHTML('beforeend','<a class="secondary" href="#demo">Explore a sample meeting →</a>')
+  app.innerHTML='<div class="hero"><div><h1>Find a common hour.</h1><p>Collect local hours from your group. Find the overlap and take one invite back to Discord.</p></div><a class="sample" href="#demo"><span class="sample-head">Community catch-up <b class="fit">Fits 4 of 4</b></span><span class="mini-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><strong>Explore the sample meeting →</strong></a></div><section><h2>Create a meeting</h2><form id="new"><label>Meeting name<input id="title" required maxlength="80" placeholder="Community catch-up"></label><div class="row"><label>Suggested local date<input id="date" type="date" required></label><label>Meeting length<select id="duration">'+lengthOptions()+'</select></label></div><button>Create meeting</button></form></section>'
   const saved=Object.keys(localStorage).filter(key=>key.startsWith('common-hour:')).flatMap(key=>{
     try {const m=JSON.parse(localStorage.getItem(key));checkEvent(m);return [m]} catch {return []}
   })
@@ -155,7 +154,7 @@ function restore(m){
   }
 }
 function manage(m){
-  app.innerHTML=`<h1>${esc(m.title)}</h1><p>Suggested local date ${esc(m.date)}</p>
+  app.innerHTML=`<h1>${esc(m.title)}</h1><p>Suggested date (your time) · ${new Intl.DateTimeFormat(undefined,{weekday:"short",month:"short",day:"numeric",timeZone:"UTC"}).format(Date.parse(m.date))}</p>
     <p>This meeting is saved only in this browser.</p><button id="backup" class="alt">Copy backup link</button><button id="delete" class="link">Delete meeting</button>
     <section><h2>Collect hours</h2><button id="share">Copy invite link</button>
     <a href="${esc(pack(invite(m)))}">Enter my hours</a>
@@ -260,7 +259,15 @@ function showOptions(m){
         const stamp=new Intl.DateTimeFormat(undefined,{dateStyle:'full',timeStyle:'short',timeZone:zone}).format(s.t)
         preview.append('Discord preview · '+m.title+' · '+stamp+' (',document.createElement('time'),') · '+m.duration+' min')
         refreshPreview(preview)
-        card.append(btn,preview);group.append(card)
+        const calendar=document.createElement('button')
+        calendar.className='link';calendar.textContent='Add to calendar (.ics)'
+        calendar.onclick=()=>{
+          const file=new Blob([calendarEvent(m.title,s.from,m.duration,m.id||'demo')],{type:'text/calendar;charset=utf-8'})
+          const link=document.createElement('a')
+          link.href=URL.createObjectURL(file);link.download='common-hour.ics';link.click()
+          setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+        }
+        card.append(btn,calendar,preview);group.append(card)
       }
       shown=Math.min(rows.length,shown+5)
       if(shown<rows.length){more.textContent='Show '+Math.min(5,rows.length-shown)+' more ('+(rows.length-shown)+' remaining)';group.append(more)}
@@ -280,6 +287,10 @@ function route(){
   status.textContent='';fallback.hidden=true
   try{const hash=location.hash.slice(1);if(!hash)return launch()
     if(hash==='demo')return demo()
+    if(hash==='about'){
+      app.innerHTML='<h1>How it works</h1><section><ol><li>Create a meeting and share the invite in Discord.</li><li>Each person chooses up to three local windows and sends back a response link.</li><li>Paste the replies, compare the timeline, and copy a Discord timestamp for the earliest start in a range.</li></ol><p>A backup link carries the entire meeting. Keep it with the organizer.</p><a href="#">Create a meeting →</a></section>'
+      return
+    }
     if(hash.startsWith('manage=')){const m=JSON.parse(localStorage.getItem('common-hour:'+hash.slice(7)));if(!m)throw Error('Open the organizer link in the browser where you created this meeting.');return manage(m)}
     const r=unpack(location.href)
     if(r.kind==='backup')return restore(r.meeting)

@@ -150,3 +150,22 @@ export function extractReplies(text,eventId,validate){
   }
   return {replies,foreign}
 }
+
+export function calendarEvent(title,start,duration,uid,now=Date.now()){
+  const stamp=t=>new Date(t).toISOString().replace(/[-:]/g,'').slice(0,15)+'Z'
+  const escape=s=>s.replaceAll('\\','\\\\').replace(/\r\n|\r|\n/g,'\\n').replace(/[,;]/g,char=>'\\'+char)
+  // RFC 5545 limits physical lines to 75 octets, including continuation spaces.
+  const encoder=new TextEncoder()
+  function fold(line){
+    let result='',size=0
+    for(const char of line){
+      const bytes=encoder.encode(char).length
+      if(size+bytes>75){result+='\r\n ';size=1}
+      result+=char;size+=bytes
+    }
+    return result
+  }
+  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Common Hour//Meeting//EN','BEGIN:VEVENT',
+    'UID:'+uid+'-'+start+'@common-hour','DTSTAMP:'+stamp(now),'DTSTART:'+stamp(start),
+    'DTEND:'+stamp(start+duration*minute),'SUMMARY:'+escape(title),'END:VEVENT','END:VCALENDAR',''].map(fold).join('\r\n')
+}

@@ -102,3 +102,10 @@ test('Old percent-encoded invites and single-window replies still open and impor
   const invite={kind:'invite',id:event,title:'Call',date:london.date,duration:60}
   assert.deepEqual(decodeLink(encodeURIComponent(JSON.stringify(invite))),invite)
 })
+import {calendarEvent} from './core.mjs'
+test('Calendar export uses UTC, escapes titles and folds Unicode on byte boundaries',()=>{
+  const text=calendarEvent('Café, '+ '민'.repeat(50),0,60,'demo',0)
+  assert.match(text,/DTEND:19700101T010000Z/)
+  assert.ok(text.replaceAll('\r\n ','').includes('SUMMARY:Café\\, '+'민'.repeat(50)))
+  assert.ok(text.split('\r\n').every(line=>Buffer.byteLength(line)<=75))
+})
