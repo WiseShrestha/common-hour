@@ -1,4 +1,4 @@
-import {calendarEvent,encodeLink,decodeLink,canonicalZone,friendlyZone,localClock,rank,coverageMinutes,groupRanges,message,validDate,windows,entries,mergeResponses,extractReplies} from './core.mjs'
+import {calendarEvent,encodeLink,decodeLink,canonicalZone,friendlyZone,localClock,timelineScale,rank,coverageMinutes,groupRanges,message,validDate,windows,entries,mergeResponses,extractReplies} from './core.mjs'
 const app=document.querySelector('#app'), status=document.querySelector('#status'), fallback=document.querySelector('#fallback')
 const zone=canonicalZone(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
 const today=localClock(zone)(Date.now()).slice(0,10)
@@ -135,11 +135,13 @@ function merge(m,replies){
   save(updated.meeting)
   return updated
 }
-function importMessages({added,updated,skipped}){
+function importMessages({added,updated,skipped,duplicates,replaced}){
   const lines=[]
   if(added.length)lines.push('Added: '+added.join(', '))
   if(updated.length)lines.push('Updated: '+updated.join(', ')+' (newer reply)')
   if(skipped.length)lines.push('Skipped: older reply from '+skipped.join(', '))
+  if(duplicates.length)lines.push('Already have: '+duplicates.join(', '))
+  if(replaced.length)lines.push('Replaced: '+replaced.join(', ')+' (same timestamp)')
   return lines
 }
 function restore(m){
@@ -194,28 +196,29 @@ function demo(){
     ['Nisha','Asia/Kathmandu','17:45','20:45'],
     ['Sam','America/New_York','09:00','12:00']
   ].map(([name,zone,start,end])=>({id:name,name,zone,date:'2027-03-18',start,end}))
-  app.innerHTML='<h1>Community catch-up</h1><p>Sample meeting · Four replies · March 18, 2027 · 60 minutes</p><section><h2>Submitted hours</h2>'+people.map(p=>'<div class="saved"><strong>'+p.name+'</strong><span>'+p.start+'–'+p.end+' · '+esc(friendlyZone(p.zone,Date.parse(p.date)))+'</span></div>').join('')+'</section><section><h2>Meeting options</h2><div id="options"></div></section><a class="secondary" href="#">Create your own meeting →</a>'
+  app.innerHTML='<h1>Community catch-up</h1><p>Sample meeting · Four replies · March 18, 2027 · 60 minutes</p><section><h2>Submitted hours</h2>'+people.map(p=>'<div class="saved submitted"><strong>'+esc(p.name)+'</strong><span class="submitted-details"><span>'+p.start+'–'+p.end+'</span><small>'+esc(friendlyZone(p.zone,Date.parse(p.date)))+'</small></span></div>').join('')+'</section><section><h2>Meeting options</h2><div id="options"></div></section><a class="secondary" href="#">Create your own meeting →</a>'
   showOptions({title:'Community catch-up',people,duration:60})
 }
 function timeline(people,availability,best,duration){
   const spans=[...availability.values()].flat()
   if(!spans.length)return ''
-  const hour=3600000
-  const start=Math.floor(Math.min(...spans.map(w=>w.start))/hour)*hour
-  const end=Math.ceil(Math.max(...spans.map(w=>w.end))/hour)*hour
+  const {start,end,ticks}=timelineScale(Math.min(...spans.map(w=>w.start)),Math.max(...spans.map(w=>w.end)),zone)
   const position=t=>100*(t-start)/(end-start)
   const label=new Intl.DateTimeFormat(undefined,{timeZone:zone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'shortOffset'})
-  const tick=new Intl.DateTimeFormat(undefined,{timeZone:zone,hour:'numeric',minute:'2-digit',...(end-start>24*hour?{day:'numeric',month:'short'}:{})})
-  const band=best?'<i class="band" style="left:'+position(best.from)+'%;width:'+(position(best.to+duration*60000)-position(best.from))+'%"></i>':''
+  const tickLabel=new Intl.DateTimeFormat(undefined,{timeZone:zone,hour:'numeric'})
+  const grid=ticks.map(t=>'<i class="gridline" style="left:'+position(t)+'%"></i>').join('')
+  const band=best?'<i class="band" style="left:'+position(best.from)+'%;width:'+(position(best.from+duration*60000)-position(best.from))+'%"></i>':''
   const rows=people.map(p=>{
     const ranges=availability.get(p.id)
     const description=ranges.map(w=>label.format(w.start)+' to '+label.format(w.end)).join(', ')||'no available minutes'
     const bars=ranges.map(w=>'<i class="bar" style="left:'+position(w.start)+'%;width:'+(position(w.end)-position(w.start))+'%"></i>').join('')
-    return '<div class="time-row"><b>'+esc(p.name)+'</b><div class="track" role="img" aria-label="'+esc(p.name+': '+description+' your time')+'">'+band+bars+'</div></div>'
+    return '<div class="time-row"><b>'+esc(p.name)+'</b><div class="track" role="img" aria-label="'+esc(p.name+': '+description+' your time')+'">'+grid+band+bars+'</div></div>'
   }).join('')
-  const mid=start+Math.round((end-start)/hour/2)*hour
-  const ticks=[...new Set([start,mid,end])].map(t=>'<span style="left:'+position(t)+'%">'+esc(tick.format(t))+'</span>').join('')
-  return '<figure><figcaption>Availability · '+esc(friendlyZone(zone,start))+'</figcaption><div class="time-row"><span></span><div class="axis">'+ticks+'</div></div>'+rows+(best?'<small>Amber marks the earliest start through the latest finish of the best range.</small>':'')+'</figure>'
+  const labels=ticks.map(t=>'<span style="--at:'+position(t)+'%">'+esc(tickLabel.format(t))+'</span>').join('')
+  const audience=best?.count===people.length?'everyone':'the most people'
+  const period=duration===60?'hour':duration+'-minute slot'
+  const highlight=best?'<small>Highlighted: the '+period+' that works for '+audience+'.</small>':''
+  return '<figure><figcaption>Availability · '+esc(friendlyZone(zone,start))+'</figcaption><div class="time-row"><span></span><div class="axis">'+labels+'</div></div>'+rows+highlight+'</figure>'
 }
 function showOptions(m){
   const panel=$('options'), availability=new Map(m.people.map(p=>[p.id,windows(p)]))
@@ -225,7 +228,10 @@ function showOptions(m){
     panel.append(m.required?.length?'No full-length option includes every required participant. Adjust the length or required people.':m.people.length?'No response covers the whole call. Ask someone to extend their window.':'Options appear after the first response.')
     return
   }
-  const rangeFormat=new Intl.DateTimeFormat(undefined,{timeZone:zone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'shortOffset'})
+  const timeFormat=new Intl.DateTimeFormat(undefined,{timeZone:zone,hour:'numeric',minute:'2-digit'})
+  const dateFormat=new Intl.DateTimeFormat(undefined,{timeZone:zone,weekday:'short',month:'short',day:'numeric',year:'numeric'})
+  const dateTimeFormat=new Intl.DateTimeFormat(undefined,{timeZone:zone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+  const dayOf=t=>dateFormat.format(t)
   const formats=new Map()
   function format(t,z){
     if(!formats.has(z)) formats.set(z,new Intl.DateTimeFormat(undefined,{timeZone:z,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'shortOffset'}))
@@ -235,22 +241,41 @@ function showOptions(m){
   const bestPartial=slots.find(s=>s.count<m.people.length)?.count
   const partial=slots.filter(s=>s.count===bestPartial)
   panel.insertAdjacentHTML('beforeend','<p class="meta">Start times in '+esc(friendlyZone(zone,slots[0].from))+'. Local times and Discord invites use the earliest start. Each option covers the full '+m.duration+' minutes.</p>')
+  const visibleRanges=[...full,...partial]
+  const firstDay=dayOf(visibleRanges[0].from)
+  const sameDay=visibleRanges.every(s=>dayOf(s.from)===firstDay && dayOf(s.to)===firstDay)
+  if(sameDay)panel.insertAdjacentHTML('beforeend','<p class="option-date">'+esc(firstDay)+'</p>')
   for(const [label,rows] of [['Works for everyone',full],['Best partial matches',partial]]){
     if(!rows.length)continue
     const group=document.createElement('div')
     group.innerHTML='<h3>'+label+' <small>('+rows.length+')</small></h3>'
     panel.append(group)
-    let shown=0
+    let shown=0, currentDay
     const more=document.createElement('button')
     more.className='alt'
     function appendPage(){
       more.remove()
       for(const s of rows.slice(shown,shown+5)){
+        const day=dayOf(s.from)
+        if(!sameDay && day!==currentDay){
+          group.insertAdjacentHTML('beforeend','<h4 class="option-date">'+esc(day)+'</h4>')
+          currentDay=day
+        }
+        const earliest=timeFormat.format(s.from)
+        const heading=s.from===s.to?earliest:'Any start '+(day===dayOf(s.to)?timeFormat:dateTimeFormat).formatRange(s.from,s.to)
+        const missing=m.people.filter(p=>!s.attendees.includes(p.id))
+        const missingText=missing.map(p=>{
+          const mins=coverageMinutes(availability.get(p.id),s.from,m.duration)
+          return esc(p.name)+(mins?' (free '+mins+' of '+m.duration+' min if you start at '+esc(earliest)+')':'')
+        }).join(', ')
+        const localTimes=m.people.map(p=>{
+          const busy=!s.attendees.includes(p.id)
+          return '<span'+(busy?' class="busy"':'')+'><b>'+esc(p.name)+'</b> '+esc(format(s.from,p.zone))+(busy?' <small>busy</small>':'')+'</span>'
+        }).join(' · ')
         const card=document.createElement('article')
         card.className='slot'
-        card.innerHTML='<div class="slot-head"><strong>'+(s.from===s.to?'Start at '+esc(format(s.from,zone)):'Start any time '+esc(rangeFormat.formatRange(s.from,s.to)))+'</strong><span class="fit">Fits '+s.count+' of '+m.people.length+'</span></div>'+
-          (s.missing.length?'<p>Missing: '+m.people.filter(p=>!s.attendees.includes(p.id)).map(p=>{const mins=coverageMinutes(availability.get(p.id),s.from,m.duration);return esc(p.name)+(mins?' (free '+mins+' of '+m.duration+' min)':'')}).join(', ')+'</p>':'')+
-          '<p class="locals">'+m.people.map(p=>'<span><b>'+esc(p.name)+'</b> '+esc(format(s.t,p.zone))+'</span>').join(' · ')+'</p>'
+        card.innerHTML='<div class="slot-head"><strong>'+esc(heading)+'</strong><span class="fit">Fits '+s.count+' of '+m.people.length+'</span></div>'+
+          (missingText?'<p>Missing: '+missingText+'</p>':'')+'<p class="locals">'+localTimes+'</p>'
         const btn=document.createElement('button')
         btn.className='alt';btn.textContent='Copy for Discord'
         btn.onclick=()=>copy(message(m.title,s.t,m.duration),'Discord message copied.')

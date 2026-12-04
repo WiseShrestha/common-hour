@@ -55,7 +55,7 @@ test('Discord paste accepts mixed links and newest named reply in any order',()=
   assert.equal(foreign,1)
   assert.equal(replies.length,2)
   const {meeting:m,report}=mergeResponses({people:[old.p],required:['1']},replies)
-  assert.deepEqual(report,{added:[],updated:[next.p.name],skipped:[old.p.name]});assert.deepEqual(m.people,[next.p]);assert.deepEqual(m.required,['2'])
+  assert.deepEqual(report,{added:[],updated:[next.p.name],skipped:[old.p.name],duplicates:[],replaced:[]});assert.deepEqual(m.people,[next.p]);assert.deepEqual(m.required,['2'])
 })
 
 import {groupRanges,minute} from './core.mjs'
@@ -108,4 +108,37 @@ test('Calendar export uses UTC, escapes titles and folds Unicode on byte boundar
   assert.match(text,/DTEND:19700101T010000Z/)
   assert.ok(text.replaceAll('\r\n ','').includes('SUMMARY:Café\\, '+'민'.repeat(50)))
   assert.ok(text.split('\r\n').every(line=>Buffer.byteLength(line)<=75))
+})
+
+test('Pasting the same reply twice reports a duplicate, including legacy links',()=>{
+  for(const updatedAt of [123,undefined]){
+    const p={...london,id:personId,name:'Sam',updatedAt}
+    const meeting={people:[],required:[]}
+    const merged=mergeResponses(meeting,[{p},{p:structuredClone(p)}])
+    assert.deepEqual(merged.meeting.people,[p])
+    assert.deepEqual(merged.report,{added:['Sam'],updated:[],skipped:[],duplicates:['Sam'],replaced:[]})
+    const sameWindows={...p,windows:[availability(p.date,p.start,p.end)]}
+    assert.deepEqual(mergeResponses(merged.meeting,[{p:sameWindows}]).report.duplicates,['Sam'])
+  }
+})
+test('Only strictly newer timestamps report updates',()=>{
+  const p={...london,updatedAt:123}
+  const sameTime={...p,end:'12:00'}
+  const tie=mergeResponses({people:[p]},[{p:sameTime}])
+  assert.deepEqual(tie.report.updated,[])
+  assert.deepEqual(tie.report.replaced,[p.name])
+  assert.deepEqual(tie.meeting.people,[sameTime])
+  const newer=mergeResponses(tie.meeting,[{p:{...sameTime,updatedAt:124}}])
+  assert.deepEqual(newer.report.updated,[p.name])
+})
+
+import {timelineScale,localClock} from './core.mjs'
+test('Timeline ticks are equally spaced on local hours with a fractional UTC offset',()=>{
+  const zone='Asia/Kathmandu'
+  const {start,end,ticks}=timelineScale(Date.parse('2027-03-18T10:30Z'),Date.parse('2027-03-18T14:30Z'),zone)
+  const clock=localClock(zone)
+  assert.equal(clock(start),'2027-03-18T16:00')
+  assert.equal(clock(end),'2027-03-18T21:00')
+  assert.deepEqual(ticks.map(t=>clock(t).slice(-5)),['16:00','17:00','18:00','19:00','20:00','21:00'])
+  assert.ok(ticks.slice(1).every((t,i)=>t-ticks[i]===60*minute))
 })

@@ -15,6 +15,21 @@ export function localClock(zone) {
   const fmt = new Intl.DateTimeFormat('sv-SE', {timeZone:zone, year:'numeric',month:'2-digit',day:'2-digit', hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
   return instant => fmt.format(instant).replace(' ', 'T')
 }
+export function timelineScale(first,last,zone){
+  const hour=60*minute
+  const clock=localClock(zone)
+  const localMinutes=t=>Number(clock(t).slice(-2))*minute
+  const start=first-localMinutes(first)
+  const end=last+(hour-localMinutes(last))%hour
+  const step=hour*Math.max(1,Math.ceil((end-start)/(6*hour)))
+  const ticks=[]
+  for(let t=start;t<=end;t+=step){
+    // A fractional offset change can shift the next local hour on the UTC axis.
+    const tick=t+(hour-localMinutes(t))%hour
+    if(tick<=end && localMinutes(tick)===0)ticks.push(tick)
+  }
+  return {start,end,ticks}
+}
 export function validDate(s) {
   return /^20\d\d-\d\d-\d\d$/.test(s) && !isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s
 }
@@ -87,14 +102,29 @@ export function message(title,t,duration){
 }
 
 function nameKey(name){return name.trim().normalize('NFKC').toLowerCase()}
+function sameResponse(a,b){
+  if(a.id!==b.id || a.name!==b.name || canonicalZone(a.zone)!==canonicalZone(b.zone))return false
+  const left=entries(a), right=entries(b)
+  return left.length===right.length && left.every((w,i)=>{
+    const next=right[i]
+    return w.date===next.date && w.start===next.start && w.end===next.end && Boolean(w.overnight)===Boolean(next.overnight)
+  })
+}
 export function mergeResponses(meeting,replies){
-  const report={added:[],updated:[],skipped:[]}
+  const report={added:[],updated:[],skipped:[],duplicates:[],replaced:[]}
   const people=[...meeting.people], required=new Set(meeting.required||[])
   for(const {p} of replies){
     const matches=people.filter(x=>x.id===p.id || nameKey(x.name)===nameKey(p.name))
-    // Old links have no submission timestamp. Ties follow thread order.
-    if(matches.some(x=>(x.updatedAt||0)>(p.updatedAt||0))){report.skipped.push(p.name);continue}
-    report[matches.length?'updated':'added'].push(p.name)
+    const timestamp=p.updatedAt??0
+    const latest=Math.max(...matches.map(x=>x.updatedAt??0))
+    if(timestamp<latest){report.skipped.push(p.name);continue}
+    if(timestamp===latest && matches.some(x=>(x.updatedAt??0)===timestamp && sameResponse(x,p))){
+      if(!report.duplicates.includes(p.name))report.duplicates.push(p.name)
+      continue
+    }
+    // Preserve thread order for conflicting ties, including older links without timestamps.
+    const outcome=!matches.length?'added':timestamp>latest?'updated':'replaced'
+    report[outcome].push(p.name)
     const mustAttend=matches.some(x=>required.has(x.id))
     for(const x of matches){people.splice(people.indexOf(x),1);required.delete(x.id)}
     people.push({...p,zone:canonicalZone(p.zone)})
