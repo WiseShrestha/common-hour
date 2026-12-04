@@ -162,10 +162,32 @@ function demo(){
   app.innerHTML='<h1>Community catch-up</h1><p>Sample meeting · Four replies · March 18, 2027 · 60 minutes</p><section><h2>Submitted hours</h2>'+people.map(p=>'<div class="saved"><strong>'+p.name+'</strong><span>'+p.start+'–'+p.end+' · '+p.zone+'</span></div>').join('')+'</section><section><h2>Meeting options</h2><div id="options"></div></section><a class="secondary" href="#">Create your own meeting →</a>'
   showOptions({title:'Community catch-up',people,duration:60})
 }
+function timeline(people,availability,best,duration){
+  const spans=[...availability.values()].flat()
+  if(!spans.length)return ''
+  const hour=3600000
+  const start=Math.floor(Math.min(...spans.map(w=>w.start))/hour)*hour
+  const end=Math.ceil(Math.max(...spans.map(w=>w.end))/hour)*hour
+  const position=t=>100*(t-start)/(end-start)
+  const label=new Intl.DateTimeFormat(undefined,{timeZone:zone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'shortOffset'})
+  const tick=new Intl.DateTimeFormat(undefined,{timeZone:zone,hour:'numeric',minute:'2-digit',...(end-start>24*hour?{day:'numeric',month:'short'}:{})})
+  const band=best?'<i class="band" style="left:'+position(best.from)+'%;width:'+(position(best.to+duration*60000)-position(best.from))+'%"></i>':''
+  const rows=people.map(p=>{
+    const ranges=availability.get(p.id)
+    const description=ranges.map(w=>label.format(w.start)+' to '+label.format(w.end)).join(', ')||'no available minutes'
+    const bars=ranges.map(w=>'<i class="bar" style="left:'+position(w.start)+'%;width:'+(position(w.end)-position(w.start))+'%"></i>').join('')
+    return '<div class="time-row"><b>'+esc(p.name)+'</b><div class="track" role="img" aria-label="'+esc(p.name+': '+description+' your time')+'">'+band+bars+'</div></div>'
+  }).join('')
+  const mid=start+Math.round((end-start)/hour/2)*hour
+  const ticks=[...new Set([start,mid,end])].map(t=>'<span style="left:'+position(t)+'%">'+esc(tick.format(t))+'</span>').join('')
+  return '<figure><figcaption>Availability · '+esc(zone)+'</figcaption><div class="time-row"><span></span><div class="axis">'+ticks+'</div></div>'+rows+(best?'<small>Amber marks the earliest start through the latest finish of the best range.</small>':'')+'</figure>'
+}
 function showOptions(m){
-  const panel=$('options'),slots=groupRanges(rank(m.people,m.duration,m.required))
+  const panel=$('options'), availability=new Map(m.people.map(p=>[p.id,windows(p)]))
+  const slots=groupRanges(rank(m.people,m.duration,m.required,availability))
+  panel.innerHTML=timeline(m.people,availability,slots[0],m.duration)
   if(!slots.length){
-    panel.textContent=m.required?.length?'No full-length option includes every required participant. Adjust the length or required people.':m.people.length?'No response covers the whole call. Ask someone to extend their window.':'Options appear after the first response.'
+    panel.append(m.required?.length?'No full-length option includes every required participant. Adjust the length or required people.':m.people.length?'No response covers the whole call. Ask someone to extend their window.':'Options appear after the first response.')
     return
   }
   const rangeFormat=new Intl.DateTimeFormat(undefined,{timeZone:zone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'shortOffset'})

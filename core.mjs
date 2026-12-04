@@ -43,9 +43,9 @@ export function windows(person) {
   }
   return merged
 }
-export function rank(people,duration,required=[]) {
+export function rank(people,duration,required=[],availability=new Map(people.map(p=>[p.id,windows(p)]))) {
   const scores=new Map()
-  for(const p of people) for(const span of windows(p)) {
+  for(const p of people) for(const span of availability.get(p.id)) {
     for(let t=Math.ceil(span.start/(15*minute))*15*minute;t+duration*minute<=span.end;t+=15*minute){
       if(!scores.has(t)) scores.set(t,new Set())
       scores.get(t).add(p.id)
