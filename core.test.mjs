@@ -51,10 +51,11 @@ test('Discord paste accepts mixed links and newest named reply in any order',()=
   const link=r=>'https://example.org/#'+encodeURIComponent(JSON.stringify(r))
   const old=r('poll','1','Alex',20),next=r('poll','2',' alex ',30)
   const text='Hi <'+link(next)+'>, '+link(r('other','3','Sam',40))+'\n'+link(old)+'. https://example.org/blog'
-  const replies=extractReplies(text,'poll',()=>{})
+  const {replies,foreign}=extractReplies(text,'poll',()=>{})
+  assert.equal(foreign,1)
   assert.equal(replies.length,2)
-  const m=mergeResponses({people:[old.p],required:['1']},replies)
-  assert.deepEqual(m.people,[next.p]);assert.deepEqual(m.required,['2'])
+  const {meeting:m,report}=mergeResponses({people:[old.p],required:['1']},replies)
+  assert.deepEqual(report,{added:[],updated:[next.p.name],skipped:[old.p.name]});assert.deepEqual(m.people,[next.p]);assert.deepEqual(m.required,['2'])
 })
 
 import {groupRanges,minute} from './core.mjs'
@@ -79,5 +80,5 @@ test('Legacy IANA spellings normalize on import and in timezone labels',()=>{
   assert.equal(canonicalZone('Europe/Kiev'),'Europe/Kyiv')
   assert.equal(friendlyZone('Asia/Katmandu',0).split(' (')[0],'Kathmandu')
   assert.equal(friendlyZone('Asia/Katmandu',Date.UTC(2027,2,18)),'Kathmandu (GMT+5:45)')
-  assert.equal(mergeResponses({people:[]},[{p:{...london,zone:'Asia/Calcutta'}}]).people[0].zone,'Asia/Kolkata')
+  assert.equal(mergeResponses({people:[]},[{p:{...london,zone:'Asia/Calcutta'}}]).meeting.people[0].zone,'Asia/Kolkata')
 })

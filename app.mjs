@@ -28,6 +28,14 @@ function lengthOptions(current=60){
   if(!lengths.has(current))lengths.set(current,current+' min')
   return [...lengths].map(([n,label])=>'<option value="'+n+'" '+(current===n?'selected':'')+'>'+label+'</option>').join('')
 }
+function deleteMeeting(id){
+  const m=meeting(id)
+  if(!m || !confirm('Delete “'+m.title+'” from this browser?'))return
+  localStorage.removeItem('common-hour:'+id)
+  localStorage.removeItem('common-reply:'+id)
+  if(location.hash)location.hash=''
+  else launch()
+}
 function launch(){
   app.innerHTML='<h1>Find a common hour.</h1><p>Share one link, compare everyone’s hours, and take the invite back to Discord.</p><section><h2>Create a meeting</h2><form id="new"><label>Meeting name<input id="title" required maxlength="80" placeholder="Community catch-up"></label><div class="row"><label>Suggested local date<input id="date" type="date" required></label><label>Meeting length<select id="duration">'+lengthOptions()+'</select></label></div><button>Create meeting</button></form></section>'
   $('new').insertAdjacentHTML('beforeend','<a class="secondary" href="#demo">Explore a sample meeting →</a>')
@@ -36,8 +44,9 @@ function launch(){
   })
   if(saved.length){
     saved.sort((a,b)=>b.date.localeCompare(a.date))
-    app.insertAdjacentHTML('beforeend','<section><h2>Your meetings</h2>'+saved.map(m=>'<a class="saved" href="#manage='+m.id+'"><strong>'+esc(m.title)+'</strong><span>'+esc(m.date)+' · '+m.people.length+' responses →</span></a>').join('')+'</section>')
+    app.insertAdjacentHTML('beforeend','<section><h2>Your meetings</h2>'+saved.map(m=>'<a class="saved" href="#manage='+m.id+'"><strong>'+esc(m.title)+'</strong><span>'+esc(m.date)+' · '+m.people.length+' responses →</span></a><button class="link" data-delete="'+m.id+'">Delete meeting</button>').join('')+'</section>')
   }
+  app.querySelectorAll('[data-delete]').forEach(btn=>btn.onclick=()=>deleteMeeting(btn.dataset.delete))
   $('date').value=today
   $('new').onsubmit=e=>{e.preventDefault();const m={id:crypto.randomUUID(),title:$('title').value.trim(),date:$('date').value,duration:Number($('duration').value),people:[]};try{checkEvent(m);save(m);location.hash='manage='+m.id}catch(err){status.textContent=err.message}}
 }
@@ -124,11 +133,30 @@ function respond(m){
 }
 function merge(m,replies){
   const updated=mergeResponses(meeting(m.id)||m,replies)
-  save(updated)
+  save(updated.meeting)
   return updated
+}
+function importMessages({added,updated,skipped}){
+  const lines=[]
+  if(added.length)lines.push('Added: '+added.join(', '))
+  if(updated.length)lines.push('Updated: '+updated.join(', ')+' (newer reply)')
+  if(skipped.length)lines.push('Skipped: older reply from '+skipped.join(', '))
+  return lines
+}
+function restore(m){
+  checkEvent(m)
+  if(!Array.isArray(m.people)||!Array.isArray(m.required??[]))throw Error('Invalid meeting backup.')
+  m.people.forEach(checkReply)
+  if((m.required||[]).some(id=>!m.people.some(p=>p.id===id)))throw Error('Invalid required list.')
+  app.innerHTML='<h1>Restore meeting</h1><section><h2>'+esc(m.title)+'</h2><p>'+m.people.length+' responses · '+m.duration+' minutes</p><button id="restore">Restore to this browser</button></section>'
+  $('restore').onclick=()=>{
+    if(meeting(m.id)&&!confirm('Replace this browser’s copy with the backup?'))return
+    save(m);location.replace('#manage='+m.id)
+  }
 }
 function manage(m){
   app.innerHTML=`<h1>${esc(m.title)}</h1><p>Suggested local date ${esc(m.date)}</p>
+    <p>This meeting is saved only in this browser.</p><button id="backup" class="alt">Copy backup link</button><button id="delete" class="link">Delete meeting</button>
     <section><h2>Collect hours</h2><button id="share">Copy invite link</button>
     <a href="${esc(pack(invite(m)))}">Enter my hours</a>
     <label>Paste replies from Discord<textarea id="links" rows="3" placeholder="Paste a conversation or response links"></textarea></label>
@@ -136,10 +164,18 @@ function manage(m){
     <h3>Who has responded (${m.people.length})</h3><div id="roster"></div></section>
     <section><h2>Meeting options</h2><label>Meeting length<select id="length">${lengthOptions(m.duration)}</select></label><div id="options"></div></section>`
   $('share').onclick=()=>copy(pack(invite(m)),'Invite link copied.')
+  $('backup').onclick=()=>copy(pack({kind:'backup',meeting:meeting(m.id)}),'Backup link copied. Anyone with it can read and restore the meeting.')
+  $('delete').onclick=()=>deleteMeeting(m.id)
   $('merge').onclick=()=>{
-    const replies=extractReplies($('links').value,m.id,checkReply)
-    if(!replies.length){status.textContent='No response links for this meeting were found.';return}
-    manage(merge(m,replies));status.textContent='Responses imported.'
+    const {replies,foreign}=extractReplies($('links').value,m.id,checkReply)
+    const notices=[]
+    if(replies.length){
+      const {meeting:updated,report}=merge(m,replies)
+      manage(updated)
+      notices.push(...importMessages(report))
+    }
+    if(foreign)notices.push('That link is for a different meeting.')
+    status.textContent=notices.join(' · ')||'No response links found.'
   }
   function change(settings){
     const draft=$('links').value
@@ -147,7 +183,8 @@ function manage(m){
     save(next);manage(next);$('links').value=draft
   }
   $('length').onchange=()=>change({duration:Number($('length').value)})
-  $('roster').innerHTML=m.people.length?m.people.map(p=>`<div class="saved"><strong>${esc(p.name)}</strong><label class="check"><input type="checkbox" value="${esc(p.id)}" aria-label="${esc(p.name)} required" ${m.required?.includes(p.id)?'checked':''}> Required</label></div>`).join(''):'Waiting for the first response.'
+  $('roster').innerHTML=m.people.length?m.people.map(p=>`<div class="saved"><strong>${esc(p.name)}</strong><label class="check"><input type="checkbox" value="${esc(p.id)}" aria-label="${esc(p.name)} required" ${m.required?.includes(p.id)?'checked':''}> Required</label><button class="link" data-remove="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">Remove</button></div>`).join(''):'Waiting for the first response.'
+  $('roster').onclick=e=>{const id=e.target.dataset.remove;if(id)change({people:m.people.filter(p=>p.id!==id),required:(m.required||[]).filter(x=>x!==id)})}
   $('roster').onchange=()=>change({required:[...$('roster').querySelectorAll(':checked')].map(el=>el.value)})
   showOptions(m)
 }
@@ -245,6 +282,7 @@ function route(){
     if(hash==='demo')return demo()
     if(hash.startsWith('manage=')){const m=JSON.parse(localStorage.getItem('common-hour:'+hash.slice(7)));if(!m)throw Error('Open the organizer link in the browser where you created this meeting.');return manage(m)}
     const r=unpack(location.href)
+    if(r.kind==='backup')return restore(r.meeting)
     if(r.kind==='invite'){checkEvent(r);return respond(r)}
     if(r.kind==='reply'){const m=JSON.parse(localStorage.getItem('common-hour:'+r.event));if(!m)throw Error('Send this response link to the meeting organizer.');checkReply(r.p);merge(m,[r]);location.replace('#manage='+m.id);return}
     throw Error('Unrecognized link.')

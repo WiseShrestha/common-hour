@@ -88,27 +88,31 @@ export function message(title,t,duration){
 
 function nameKey(name){return name.trim().normalize('NFKC').toLowerCase()}
 export function mergeResponses(meeting,replies){
+  const report={added:[],updated:[],skipped:[]}
   const people=[...meeting.people], required=new Set(meeting.required||[])
   for(const {p} of replies){
     const matches=people.filter(x=>x.id===p.id || nameKey(x.name)===nameKey(p.name))
     // Old links have no submission timestamp. Ties follow thread order.
-    if(matches.some(x=>(x.updatedAt||0)>(p.updatedAt||0)))continue
+    if(matches.some(x=>(x.updatedAt||0)>(p.updatedAt||0))){report.skipped.push(p.name);continue}
+    report[matches.length?'updated':'added'].push(p.name)
     const mustAttend=matches.some(x=>required.has(x.id))
     for(const x of matches){people.splice(people.indexOf(x),1);required.delete(x.id)}
     people.push({...p,zone:canonicalZone(p.zone)})
     if(mustAttend)required.add(p.id)
   }
-  return {...meeting,people,required:[...required]}
+  return {meeting:{...meeting,people,required:[...required]},report}
 }
 export function extractReplies(text,eventId,validate){
   const replies=[]
+  let foreign=0
   for(const match of text.matchAll(/https?:\/\/[^\s<>#]+#(%7B[^\s<>]*%7D)(?=[\s<>.,;:!?)\]}`"']|$)/gi)){
     try{
       const r=JSON.parse(decodeURIComponent(match[1]))
-      if(r.kind!=='reply'||r.event!==eventId)continue
+      if(r.kind!=='reply')continue
+      if(r.event!==eventId){foreign++;continue}
       validate(r.p)
       replies.push(r)
     }catch{continue}
   }
-  return replies
+  return {replies,foreign}
 }
