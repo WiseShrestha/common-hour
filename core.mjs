@@ -6,10 +6,11 @@ const zoneAliases=new Map(Object.entries({
   'Europe/Kiev':'Europe/Kyiv','America/Buenos_Aires':'America/Argentina/Buenos_Aires'
 }))
 export function canonicalZone(zone){return zoneAliases.get(zone)||zone}
+export function zoneCity(zone){return canonicalZone(zone).split('/').at(-1).replaceAll('_',' ')}
 export function friendlyZone(zone,instant=Date.now()){
   const id=canonicalZone(zone)
   const offset=new Intl.DateTimeFormat('en',{timeZone:id,timeZoneName:'shortOffset'}).formatToParts(instant).find(x=>x.type==='timeZoneName').value
-  return id.split('/').at(-1).replaceAll('_',' ')+' ('+offset+')'
+  return zoneCity(id)+' ('+offset+')'
 }
 export function localClock(zone) {
   const fmt = new Intl.DateTimeFormat('sv-SE', {timeZone:zone, year:'numeric',month:'2-digit',day:'2-digit', hour:'2-digit',minute:'2-digit',hourCycle:'h23'})

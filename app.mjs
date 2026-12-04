@@ -1,4 +1,4 @@
-import {calendarEvent,encodeLink,decodeLink,canonicalZone,friendlyZone,localClock,timelineScale,rank,coverageMinutes,groupRanges,message,validDate,windows,entries,mergeResponses,extractReplies} from './core.mjs'
+import {calendarEvent,encodeLink,decodeLink,canonicalZone,friendlyZone,zoneCity,localClock,timelineScale,rank,coverageMinutes,groupRanges,message,validDate,windows,entries,mergeResponses,extractReplies} from './core.mjs'
 const app=document.querySelector('#app'), status=document.querySelector('#status'), fallback=document.querySelector('#fallback')
 const zone=canonicalZone(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
 const today=localClock(zone)(Date.now()).slice(0,10)
@@ -214,7 +214,8 @@ function timeline(people,availability,best,duration){
     const bars=ranges.map(w=>'<i class="bar" style="left:'+position(w.start)+'%;width:'+(position(w.end)-position(w.start))+'%"></i>').join('')
     return '<div class="time-row"><b>'+esc(p.name)+'</b><div class="track" role="img" aria-label="'+esc(p.name+': '+description+' your time')+'">'+grid+band+bars+'</div></div>'
   }).join('')
-  const labels=ticks.map(t=>'<span style="--at:'+position(t)+'%">'+esc(tickLabel.format(t))+'</span>').join('')
+  const middle=Math.floor((ticks.length-1)/2)
+  const labels=ticks.map((t,i)=>`<span class="${i===middle?'axis-middle':''}" style="--at:${position(t)}%">${esc(tickLabel.format(t))}</span>`).join('')
   const audience=best?.count===people.length?'everyone':'the most people'
   const period=duration===60?'hour':duration+'-minute slot'
   const highlight=best?'<small>Highlighted: the '+period+' that works for '+audience+'.</small>':''
@@ -232,15 +233,15 @@ function showOptions(m){
   const dateFormat=new Intl.DateTimeFormat(undefined,{timeZone:zone,weekday:'short',month:'short',day:'numeric',year:'numeric'})
   const dateTimeFormat=new Intl.DateTimeFormat(undefined,{timeZone:zone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
   const dayOf=t=>dateFormat.format(t)
-  const formats=new Map()
-  function format(t,z){
-    if(!formats.has(z)) formats.set(z,new Intl.DateTimeFormat(undefined,{timeZone:z,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'shortOffset'}))
-    return formats.get(z).format(t)
-  }
+  const viewerClock=localClock(zone)
+  const localTimesByZone=new Map(m.people.map(({zone})=>[zone,{
+    clock:localClock(zone),
+    time:new Intl.DateTimeFormat(undefined,{timeZone:zone,hour:'numeric',minute:'2-digit'})
+  }]))
   const full=slots.filter(s=>s.count===m.people.length)
   const bestPartial=slots.find(s=>s.count<m.people.length)?.count
   const partial=slots.filter(s=>s.count===bestPartial)
-  panel.insertAdjacentHTML('beforeend','<p class="meta">Start times in '+esc(friendlyZone(zone,slots[0].from))+'. Local times and Discord invites use the earliest start. Each option covers the full '+m.duration+' minutes.</p>')
+  panel.insertAdjacentHTML('beforeend','<p class="meta">Local times and invites use the earliest start.</p>')
   const visibleRanges=[...full,...partial]
   const firstDay=dayOf(visibleRanges[0].from)
   const sameDay=visibleRanges.every(s=>dayOf(s.from)===firstDay && dayOf(s.to)===firstDay)
@@ -268,9 +269,17 @@ function showOptions(m){
           const mins=coverageMinutes(availability.get(p.id),s.from,m.duration)
           return esc(p.name)+(mins?' (free '+mins+' of '+m.duration+' min if you start at '+esc(earliest)+')':'')
         }).join(', ')
+        const viewerDate=viewerClock(s.from).slice(0,10)
         const localTimes=m.people.map(p=>{
           const busy=!s.attendees.includes(p.id)
-          return '<span'+(busy?' class="busy"':'')+'><b>'+esc(p.name)+'</b> '+esc(format(s.from,p.zone))+(busy?' <small>busy</small>':'')+'</span>'
+          const {clock,time}=localTimesByZone.get(p.zone)
+          const localDate=clock(s.from).slice(0,10)
+          const dayShift=(Date.parse(localDate)-Date.parse(viewerDate))/86400000
+          let dayNote=''
+          if(dayShift===1)dayNote=' (next day)'
+          else if(dayShift===-1)dayNote=' (previous day)'
+          else if(dayShift)dayNote=' ('+Math.abs(dayShift)+' days '+(dayShift>0?'later':'earlier')+')'
+          return '<span'+(busy?' class="busy"':'')+'><b>'+esc(p.name)+'</b> '+esc(time.format(s.from)+' '+zoneCity(p.zone)+dayNote)+(busy?' <small>busy</small>':'')+'</span>'
         }).join(' · ')
         const card=document.createElement('article')
         card.className='slot'
