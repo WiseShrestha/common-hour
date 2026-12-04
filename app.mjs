@@ -154,10 +154,10 @@ function manage(m){
 }
 function demo(){
   const people=[
-    ['Alex','Europe/London','09:00','12:00'],
-    ['Min','Asia/Seoul','18:00','21:00'],
-    ['Nisha','Asia/Kathmandu','14:45','17:45'],
-    ['Sam','America/New_York','10:00','12:00']
+    ['Alex','Europe/London','12:00','15:00'],
+    ['Min','Asia/Seoul','20:00','23:00'],
+    ['Nisha','Asia/Kathmandu','17:45','20:45'],
+    ['Sam','America/New_York','09:00','12:00']
   ].map(([name,zone,start,end])=>({id:name,name,zone,date:'2027-03-18',start,end}))
   app.innerHTML='<h1>Community catch-up</h1><p>Sample meeting · Four replies · March 18, 2027 · 60 minutes</p><section><h2>Submitted hours</h2>'+people.map(p=>'<div class="saved"><strong>'+p.name+'</strong><span>'+p.start+'–'+p.end+' · '+p.zone+'</span></div>').join('')+'</section><section><h2>Meeting options</h2><div id="options"></div></section><a class="secondary" href="#">Create your own meeting →</a>'
   showOptions({title:'Community catch-up',people,duration:60})
