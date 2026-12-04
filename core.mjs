@@ -51,7 +51,20 @@ export function rank(people,duration,required=[]) {
       scores.get(t).add(p.id)
     }
   }
-  return Array.from(scores).filter(([,ids])=>required.every(id=>ids.has(id))).map(([t,ids])=>({t,count:ids.size,missing:people.filter(p=>!ids.has(p.id)).map(p=>p.name)})).sort((a,b)=>b.count-a.count || a.t-b.t)
+  return Array.from(scores).filter(([,ids])=>required.every(id=>ids.has(id))).map(([t,ids])=>({t,count:ids.size,attendees:[...ids].sort(),missing:people.filter(p=>!ids.has(p.id)).map(p=>p.name)})).sort((a,b)=>b.count-a.count || a.t-b.t)
+}
+export function groupRanges(slots){
+  const ranges=[]
+  for(const slot of [...slots].sort((a,b)=>a.t-b.t)){
+    const attendees=[...slot.attendees].sort()
+    const last=ranges.at(-1)
+    if(last && slot.t===last.to+15*minute && attendees.length===last.count && attendees.every((id,i)=>last.attendees[i]===id)){
+      last.to=slot.t
+    }else{
+      ranges.push({...slot,from:slot.t,to:slot.t,attendees})
+    }
+  }
+  return ranges.sort((a,b)=>b.count-a.count || a.from-b.from)
 }
 export function message(title,t,duration){
   const unix=Math.floor(t/1000)

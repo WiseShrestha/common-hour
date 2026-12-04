@@ -56,3 +56,12 @@ test('Discord paste accepts mixed links and newest named reply in any order',()=
   const m=mergeResponses({people:[old.p],required:['1']},replies)
   assert.deepEqual(m.people,[next.p]);assert.deepEqual(m.required,['2'])
 })
+
+import {groupRanges,minute} from './core.mjs'
+const sampleSlot=(n,attendees)=>({t:n*minute,count:attendees.length,attendees,missing:[]})
+test('Adjacent starts merge regardless of attendee ordering',()=>{
+  const [r]=groupRanges([sampleSlot(15,['a','b']),sampleSlot(0,['b','a'])])
+  assert.deepEqual([r.from,r.to],[0,15*minute])
+})
+test('Different attendees split a range',()=>assert.equal(groupRanges([sampleSlot(0,['a']),sampleSlot(15,['b'])]).length,2))
+test('A missing quarter-hour splits a range',()=>assert.equal(groupRanges([sampleSlot(0,['a']),sampleSlot(30,['a'])]).length,2))

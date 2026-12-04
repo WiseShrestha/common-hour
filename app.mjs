@@ -1,4 +1,4 @@
-import {localClock,rank,message,validDate,windows,entries,mergeResponses,extractReplies} from './core.mjs'
+import {localClock,rank,groupRanges,message,validDate,windows,entries,mergeResponses,extractReplies} from './core.mjs'
 const app=document.querySelector('#app'), status=document.querySelector('#status'), fallback=document.querySelector('#fallback')
 const zone=Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 const today=localClock(zone)(Date.now()).slice(0,10)
@@ -163,11 +163,12 @@ function demo(){
   showOptions({title:'Community catch-up',people,duration:60})
 }
 function showOptions(m){
-  const panel=$('options'),slots=rank(m.people,m.duration,m.required)
+  const panel=$('options'),slots=groupRanges(rank(m.people,m.duration,m.required))
   if(!slots.length){
     panel.textContent=m.required?.length?'No full-length option includes every required participant. Adjust the length or required people.':m.people.length?'No response covers the whole call. Ask someone to extend their window.':'Options appear after the first response.'
     return
   }
+  const rangeFormat=new Intl.DateTimeFormat(undefined,{timeZone:zone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'shortOffset'})
   const formats=new Map()
   function format(t,z){
     if(!formats.has(z)) formats.set(z,new Intl.DateTimeFormat(undefined,{timeZone:z,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'shortOffset'}))
@@ -176,8 +177,8 @@ function showOptions(m){
   const full=slots.filter(s=>s.count===m.people.length)
   const bestPartial=slots.find(s=>s.count<m.people.length)?.count
   const partial=slots.filter(s=>s.count===bestPartial)
-  panel.insertAdjacentHTML('beforeend','<p class="meta">Start times in '+esc(zone)+'. Each option covers the full '+m.duration+' minutes.</p>')
-  for(const [label,rows] of [['Everyone can attend',full],['Best partial matches',partial]]){
+  panel.insertAdjacentHTML('beforeend','<p class="meta">Start times in '+esc(zone)+'. Local times and Discord invites use the earliest start. Each option covers the full '+m.duration+' minutes.</p>')
+  for(const [label,rows] of [['Works for everyone',full],['Best partial matches',partial]]){
     if(!rows.length)continue
     const group=document.createElement('div')
     group.innerHTML='<h3>'+label+' <small>('+rows.length+')</small></h3>'
@@ -190,7 +191,7 @@ function showOptions(m){
       for(const s of rows.slice(shown,shown+5)){
         const card=document.createElement('article')
         card.className='slot'
-        card.innerHTML='<div class="slot-head"><strong>'+esc(format(s.t,zone))+'</strong><span class="fit">Fits '+s.count+' of '+m.people.length+'</span></div>'+
+        card.innerHTML='<div class="slot-head"><strong>'+(s.from===s.to?'Start at '+esc(format(s.from,zone)):'Start any time '+esc(rangeFormat.formatRange(s.from,s.to)))+'</strong><span class="fit">Fits '+s.count+' of '+m.people.length+'</span></div>'+
           (s.missing.length?'<p>Missing: '+s.missing.map(esc).join(', ')+'</p>':'')+
           '<p class="locals">'+m.people.map(p=>'<span><b>'+esc(p.name)+'</b> '+esc(format(s.t,p.zone))+'</span>').join(' · ')+'</p>'
         const btn=document.createElement('button')
