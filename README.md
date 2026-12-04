@@ -8,19 +8,22 @@ I built Common Hour with Codex to stop converting people’s availability by han
 
 ## Try it
 
-1. Create a meeting, then copy its invite link into Discord. Choose **Enter my hours** to add yourself directly. The **Meetings** link reopens meetings saved in this browser.
-2. Open the invite, enter a display name and one to three dated availability windows, and send the response link to the organizer. The browser suggests the time zone. Use **Change** to search for another IANA zone. Enter a later local date if the event falls on the next day for you.
-3. In the original organizer tab, paste the whole Discord conversation. Common Hour extracts replies for this meeting and keeps the newest submission for each display name, ignoring differences in case and surrounding spaces. When older links have no timestamp, the last pasted reply wins between them. Use distinct display names for different people.
-4. Choose a meeting length from 30 minutes to two hours (default one hour). Mark required participants in the roster. Choose a full overlap or the best partial match that includes everyone required. Each partial lists who would miss it. Consecutive starts with the same attendees appear as one range. The timeline and Discord preview identify the earliest start. Counts refer to people who responded. **Copy for Discord** produces a message like `SWoC community call · <t:1796893200:F> (<t:1796893200:R>) · 60 min`.
+- **Share an invite.** Create a meeting and post its link in Discord. Use **Enter my hours** to add yourself.
+- **Send your hours.** Enter a display name and up to three local availability windows. Use **Change** to pick a different time zone, then send your response link back.
+- **Import replies.** Paste the whole Discord conversation. Common Hour pulls out links for your meeting and keeps the newest reply for each name. Use distinct display names.
+- **Pick a time.** Set the meeting length and mark anyone who must attend. Compare full and partial matches, then use **Copy for Discord** to share the earliest start in your chosen range.
 
-Reply links are unsigned, so anyone with the invite could reply under someone else’s name. Common Hour is intended for trusted Discord groups.
+## How it works
 
-The GIF uses a local timestamp preview. The organizer state lives in the creating browser. A static invite cannot synchronize independent browsers by itself, so participants return links. Link fragments carry the submitted details. Anyone you share a response with can read it.
+- **Storage.** The **Meetings** link reopens meetings in the browser where you created them. Use **Copy backup link** to move a meeting to another device.
+- **Privacy.** Anyone with a response link can read it. Reply links are unsigned, so use them with groups you trust.
+- **Scheduling.** Starts are on a 15-minute UTC grid. Common Hour applies each participant’s time zone rules for the selected date. For overnight availability, select **Ends the next day**.
+- **Discord preview.** The GIF shows a local preview of the date and countdown that Discord renders for each reader.
 
-## Run and verify
+## Run locally
 
-Serve this directory with `python3 -m http.server 8000` and open localhost:8000. Run the scheduling checks with `node --test core.test.mjs`. Deploy these files unchanged to GitHub Pages or Vercel. No build, backend, bot, or API keys are required.
+- **Serve.** Run `python3 -m http.server 8000` and open [localhost:8000](http://localhost:8000).
+- **Test.** Run `node --test core.test.mjs`.
+- **Deploy.** Publish the static files to GitHub Pages or Vercel. No build, backend, bot, or API keys are required.
 
-The 15-minute start grid is anchored in UTC, which aligns with present-day offsets including Asia/Kolkata (+05:30) and Asia/Kathmandu (+05:45). Use IANA zone rules for the submitted date. A meeting ending exactly at closing time fits. For an earlier end, select **Ends the next day**. Adjacent windows can cover a longer call, and overlapping windows count once per person. Equal endpoints require clarification.
-
-[Codex workspace test output](media/codex-test-run.png) · [Discord timestamp formatting](https://docs.discord.com/developers/reference#message-formatting)
+[MIT license](LICENSE) · [Codex workspace test output](media/codex-test-run.png) · [Discord timestamp formatting](https://docs.discord.com/developers/reference#message-formatting)
