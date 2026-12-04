@@ -1,4 +1,4 @@
-import {localClock,rank,groupRanges,message,validDate,windows,entries,mergeResponses,extractReplies} from './core.mjs'
+import {localClock,rank,coverageMinutes,groupRanges,message,validDate,windows,entries,mergeResponses,extractReplies} from './core.mjs'
 const app=document.querySelector('#app'), status=document.querySelector('#status'), fallback=document.querySelector('#fallback')
 const zone=Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 const today=localClock(zone)(Date.now()).slice(0,10)
@@ -97,7 +97,7 @@ function respond(m){
   }
   function add(w){
     const field=document.createElement('fieldset')
-    field.innerHTML='<legend></legend><div class="row"><label>Local start date<input type="date" name="date" required></label><label>From<input type="time" name="start" required></label><label>Until<input type="time" name="end" required></label></div><label class="check"><input type="checkbox" name="overnight"> Ends the next day</label><button type="button" class="link">Remove window</button>'
+    field.innerHTML='<legend></legend><div class="row"><label>Local start date<input type="date" name="date" required></label><label>From<input type="time" name="start" required></label><label>Until<input type="time" name="end" required></label></div><label class="check"><input type="checkbox" name="overnight"> Ends the next day</label><small>For midnight, enter 00:00 and select “Ends the next day”.</small><button type="button" class="link">Remove window</button>'
     for(const k of ['date','start','end'])field.querySelector('[name='+k+']').value=w[k]
     field.querySelector('[name=overnight]').checked=!!w.overnight
     field.querySelector('button').onclick=()=>{field.remove();updateFields()}
@@ -214,7 +214,7 @@ function showOptions(m){
         const card=document.createElement('article')
         card.className='slot'
         card.innerHTML='<div class="slot-head"><strong>'+(s.from===s.to?'Start at '+esc(format(s.from,zone)):'Start any time '+esc(rangeFormat.formatRange(s.from,s.to)))+'</strong><span class="fit">Fits '+s.count+' of '+m.people.length+'</span></div>'+
-          (s.missing.length?'<p>Missing: '+s.missing.map(esc).join(', ')+'</p>':'')+
+          (s.missing.length?'<p>Missing: '+m.people.filter(p=>!s.attendees.includes(p.id)).map(p=>{const mins=coverageMinutes(availability.get(p.id),s.from,m.duration);return esc(p.name)+(mins?' (free '+mins+' of '+m.duration+' min)':'')}).join(', ')+'</p>':'')+
           '<p class="locals">'+m.people.map(p=>'<span><b>'+esc(p.name)+'</b> '+esc(format(s.t,p.zone))+'</span>').join(' · ')+'</p>'
         const btn=document.createElement('button')
         btn.className='alt';btn.textContent='Copy for Discord'

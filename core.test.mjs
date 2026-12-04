@@ -65,3 +65,12 @@ test('Adjacent starts merge regardless of attendee ordering',()=>{
 })
 test('Different attendees split a range',()=>assert.equal(groupRanges([sampleSlot(0,['a']),sampleSlot(15,['b'])]).length,2))
 test('A missing quarter-hour splits a range',()=>assert.equal(groupRanges([sampleSlot(0,['a']),sampleSlot(30,['a'])]).length,2))
+import {coverageMinutes} from './core.mjs'
+test('Near misses count only available minutes inside the chosen call',()=>{
+  const spans=[{start:-minute,end:30*minute},{start:31*minute,end:70*minute}]
+  assert.equal(coverageMinutes(spans,0,60),59)
+  assert.equal(coverageMinutes(spans,80*minute,60),0)
+})
+test('Explicit midnight closes at the next local day',()=>{
+  assert.deepEqual(bounds('Asia/Seoul',availability('2027-03-18','23:00','00:00',true)),[['2027-03-18T14:00','2027-03-18T15:00']])
+})

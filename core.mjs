@@ -43,6 +43,10 @@ export function windows(person) {
   }
   return merged
 }
+export function coverageMinutes(spans,start,duration){
+  const end=start+duration*minute
+  return spans.reduce((sum,w)=>sum+Math.max(0,Math.min(end,w.end)-Math.max(start,w.start))/minute,0)
+}
 export function rank(people,duration,required=[],availability=new Map(people.map(p=>[p.id,windows(p)]))) {
   const scores=new Map()
   for(const p of people) for(const span of availability.get(p.id)) {
